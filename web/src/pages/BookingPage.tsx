@@ -81,7 +81,7 @@ export function BookingPage() {
     setCreating(true)
     setPageError(null)
     try {
-      const booking = await bookingService.create(showtimeId, selectedSeats.map((s) => s.id))
+      const booking = await bookingService.create(showtime?.id ?? showtimeId, selectedSeats.map((s) => s.id))
       navigate(`/payment/${booking.id}`)
     } catch (e) {
       setPageError((e as Error).message)

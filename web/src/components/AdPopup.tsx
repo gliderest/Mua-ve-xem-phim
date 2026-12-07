@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { MOCK_AD } from '@/data/mock'
 import { useCookie } from '@/hooks/useCountdown'
@@ -28,7 +29,7 @@ export function AdPopup() {
     setOpen(false)
   }
 
-  return (
+  return createPortal(
     <div className={`ad-popup${open ? ' is-open' : ''}`} role="dialog" aria-modal="true" aria-label="Quảng cáo">
       <div className="ad-popup__card">
         <div className="ad-popup__media">
@@ -51,6 +52,7 @@ export function AdPopup() {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

@@ -102,44 +102,47 @@
 
 /* ============================================================
    LIGHT THEME — bật bằng <html data-theme="light">
+   Warm alabaster & espresso palette with accessible contrast.
    ============================================================ */
 :root[data-theme='light'] {
-  --bg-deep: #f3ede1;
-  --bg-primary: #fbf7ef;
-  --bg-secondary: #f5eee2;
+  --bg-deep: #ece3d3;
+  --bg-primary: #fbf8f3;
+  --bg-secondary: #f3ece0;
   --surface: #ffffff;
-  --surface-2: #fffaf2;
-  --surface-3: #f1e7d7;
+  --surface-2: #fdfaf5;
+  --surface-3: #e8decb;
 
-  --text-primary: #1a1008;
-  --text-secondary: #3d2e1e;
-  --text-muted: #604e3c;
-  --text-faint: #8a7660;
+  --text-primary: #1c130c;
+  --text-secondary: #47382b;
+  --text-muted: #665546;
+  --text-faint: #756352;
 
-  --accent: #e8620c;
-  --accent-strong: #ff7c26;
-  --accent-soft: #d25200;
-  --accent-glow: rgba(232, 98, 12, 0.18);
-  --accent-faint: rgba(232, 98, 12, 0.09);
+  --accent: #d95506;
+  --accent-strong: #bd4400;
+  --accent-soft: #a63b00;
+  --accent-glow: rgba(217, 85, 6, 0.20);
+  --accent-faint: rgba(217, 85, 6, 0.09);
 
-  --success: #2e9e5b;
-  --danger: #d8433f;
-  --warning: #e08e0b;
-  --info: #2f7fd1;
+  --success: #1f8a4c;
+  --danger: #c93732;
+  --warning: #c87a06;
+  --info: #226ab8;
 
-  --border: rgba(43, 31, 21, 0.10);
-  --border-strong: rgba(43, 31, 21, 0.18);
-  --border-accent: rgba(232, 98, 12, 0.45);
+  --border: rgba(38, 25, 14, 0.10);
+  --border-strong: rgba(38, 25, 14, 0.18);
+  --border-accent: rgba(217, 85, 6, 0.42);
 
-  --radial-glow: radial-gradient(ellipse 80% 55% at 50% -10%, rgba(232, 98, 12, 0.10), transparent 60%);
-  --radial-hero: radial-gradient(ellipse 70% 60% at 50% 108%, rgba(232, 98, 12, 0.14), transparent 55%);
+  --radial-glow: radial-gradient(ellipse 80% 55% at 50% -10%, rgba(217, 85, 6, 0.08), transparent 60%);
+  --radial-hero: radial-gradient(ellipse 70% 60% at 50% 108%, rgba(217, 85, 6, 0.10), transparent 55%);
 
-  --grad-body: linear-gradient(180deg, #fffaf4 0%, #fdf3e7 52%, #f6e9d4 100%);
-  --grad-soft: linear-gradient(165deg, #ffffff 0%, #fff8ee 100%);
-  --grad-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(255, 250, 242, 0.72));
+  --grad-body: linear-gradient(180deg, #fdfbf7 0%, #f8f2e7 55%, #f1e7d6 100%);
+  --grad-soft: linear-gradient(165deg, #ffffff 0%, #fcf8f1 100%);
+  --grad-gold: linear-gradient(135deg, #f27422 0%, #d95506 58%, #b53f00 100%);
+  --grad-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(252, 248, 241, 0.85));
+  --grad-nav: linear-gradient(90deg, #b84400 0%, #e66010 50%, #cc4d00 100%);
 
-  --shadow-soft: 0 10px 28px -14px rgba(43, 31, 21, 0.16);
-  --shadow-card: 0 18px 44px -26px rgba(232, 98, 12, 0.28);
-  --badge-bg: rgba(255, 255, 255, 0.94);
+  --shadow-soft: 0 10px 28px -12px rgba(43, 28, 14, 0.12), 0 2px 6px -2px rgba(43, 28, 14, 0.06);
+  --shadow-card: 0 20px 44px -20px rgba(185, 72, 10, 0.20), 0 4px 12px -4px rgba(43, 28, 14, 0.08);
+  --badge-bg: rgba(255, 255, 255, 0.95);
   --feather-dark: #0f0f14;
 }

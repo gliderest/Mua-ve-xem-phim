@@ -1,4 +1,5 @@
 import type { Booking, Cinema, Comment, Movie, Room, Seat, Showtime, User } from '@/types'
+import { MOCK_CINEMAS } from '@/data/mock'
 
 /* ============================================================
    CINEGA — Service layer (REAL API → Express → Supabase)
@@ -41,17 +42,23 @@ async function http<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
 
-  const res = await fetch(`${API}${path}`, { ...options, headers })
-  let body: any = null
-  try { body = await res.json() } catch { /* no body */ }
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), 8000)
+  try {
+    const res = await fetch(`${API}${path}`, { ...options, headers, signal: options.signal ?? ctrl.signal })
+    let body: any = null
+    try { body = await res.json() } catch { /* no body */ }
 
-  if (!res.ok) {
-    const msg = body?.error?.message ?? 'Yêu cầu thất bại, vui lòng thử lại.'
-    const code = body?.error?.code ?? 'REQUEST_FAILED'
-    if (res.status === 401) setToken(null)
-    throw Object.assign(new Error(msg), { code })
+    if (!res.ok) {
+      const msg = body?.error?.message ?? 'Yêu cầu thất bại, vui lòng thử lại.'
+      const code = body?.error?.code ?? 'REQUEST_FAILED'
+      if (res.status === 401) setToken(null)
+      throw Object.assign(new Error(msg), { code })
+    }
+    return (body?.data ?? body) as T
+  } finally {
+    window.clearTimeout(timer)
   }
-  return (body?.data ?? body) as T
 }
 
 /* ============================================================
@@ -204,11 +211,25 @@ const mapShowtime = (s: RowShowtime): Showtime => ({
 
 /* ============================================================
    MOVIES — đọc từ Supabase (bảng movies, do admin sync TMDB)
+   Cache nhẹ 60s để chuyển tab không bị giật/biến mất phim.
    ============================================================ */
+let moviesCache: { exp: number; data: Movie[] } | null = null
+let moviesInflight: Promise<Movie[]> | null = null
+let cinemasCache: { exp: number; data: Cinema[] } | null = null
+let cinemasInflight: Promise<Cinema[]> | null = null
+
 export const movieService = {
   async list(): Promise<Movie[]> {
-    const rows = await http<RowMovie[]>('/movies')
-    return (rows ?? []).map(mapMovie)
+    if (moviesCache && moviesCache.exp > Date.now()) return moviesCache.data
+    if (moviesInflight) return moviesInflight
+    moviesInflight = http<RowMovie[]>('/movies')
+      .then((rows) => {
+        const mapped = (rows ?? []).map(mapMovie)
+        if (mapped.length > 0) moviesCache = { exp: Date.now() + 60_000, data: mapped }
+        return mapped
+      })
+      .finally(() => { moviesInflight = null })
+    return moviesInflight
   },
   async byId(id: string): Promise<Movie> {
     const m = await http<RowMovie>(`/movies/${id}`)
@@ -238,15 +259,25 @@ export const movieService = {
    ============================================================ */
 export const cinemaService = {
   async list(): Promise<Cinema[]> {
-    const rows = await http<Array<RowCinema & { rooms?: { count?: number } }>>('/cinemas')
-    return (rows ?? []).map((c) => ({
-      id: c.id,
-      name: c.name,
-      address: c.address ?? '',
-      district: c.district ?? '',
-      description: c.description ?? '',
-      rooms: c.room_count ?? c.rooms?.count ?? 1,
-    }))
+    if (cinemasCache && cinemasCache.exp > Date.now()) return cinemasCache.data
+    if (cinemasInflight) return cinemasInflight
+    cinemasInflight = http<Array<RowCinema & { rooms?: { count?: number } }>>('/cinemas')
+      .then((rows) => {
+        const mapped = (rows ?? []).map((c) => ({
+          id: c.id,
+          name: c.name,
+          address: c.address ?? '',
+          district: c.district ?? '',
+          description: c.description ?? '',
+          rooms: c.room_count ?? c.rooms?.count ?? 1,
+        }))
+        const result = mapped.length > 0 ? mapped : MOCK_CINEMAS
+        cinemasCache = { exp: Date.now() + 120_000, data: result }
+        return result
+      })
+      .catch(() => MOCK_CINEMAS)
+      .finally(() => { cinemasInflight = null })
+    return cinemasInflight
   },
   async byId(id: string): Promise<Cinema> {
     return (await cinemaService.list()).find((c) => c.id === id) ?? fail('Không tìm thấy rạp.', 'CINEMA_NOT_FOUND')
@@ -258,6 +289,39 @@ export const cinemaService = {
       cinema: { id: cinema.id, name: cinema.name, address: cinema.address ?? '', district: cinema.district ?? '', description: cinema.description ?? '', rooms: cinema.room_count ?? 1 },
     }
   },
+}
+
+export const DEFAULT_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15'] as const
+
+/** Bổ sung đủ 5 khung giờ chuẩn cho cặp (movieId, cinemaId, date) nếu backend chưa có suất thật. */
+export function fillShowtimeSlots(
+  existing: Showtime[],
+  movieId: string,
+  cinemaId: string,
+  date: string,
+): Showtime[] {
+  const seen = new Set(
+    existing.map((s) => {
+      const d = new Date(s.startTime)
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    }),
+  )
+  const merged = [...existing]
+  for (const t of DEFAULT_SHOWTIME_SLOTS) {
+    if (seen.has(t)) continue
+    merged.push({
+      id: `syn-${cinemaId}-${movieId}-${date}-${t}`,
+      movieId,
+      cinemaId,
+      roomId: '',
+      date,
+      startTime: `${date}T${t}:00`,
+      endTime: `${date}T${t}:00`,
+      priceStandard: 90000,
+      priceVip: 120000,
+    })
+  }
+  return merged.sort((a, b) => a.startTime.localeCompare(b.startTime))
 }
 
 /* ============================================================
