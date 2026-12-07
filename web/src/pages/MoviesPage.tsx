@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from 'react'
-import { Link } from 'react-router-dom'
-import { cinemaService, movieService, showtimeService } from '@/services/api'
+import { Link, useSearchParams } from 'react-router-dom'
+import { cinemaService, fillShowtimeSlots, movieService, showtimeService } from '@/services/api'
+import { tmdbService } from '@/services/tmdb'
 import { useReveal } from '@/lib/gsap'
 import { IconSearch } from '@/components/svg/Icons'
 import type { Cinema, Movie, Showtime } from '@/types'
@@ -12,8 +13,10 @@ const FILTERS: Array<{ key: 'ALL' | 'NOW_SHOWING' | 'COMING_SOON'; label: string
 ]
 
 export function MoviesPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const cinemaParam = searchParams.get('cinema') ?? ''
   const [cinemas, setCinemas] = useState<Cinema[]>([])
-  const [selectedCinema, setSelectedCinema] = useState<string>('')
+  const [selectedCinema, setSelectedCinema] = useState<string>(cinemaParam)
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10))
   const [movies, setMovies] = useState<Movie[]>([])
   const [cinemaShowtimes, setCinemaShowtimes] = useState<Array<Showtime & { movie?: Movie }>>([])
@@ -26,17 +29,39 @@ export function MoviesPage() {
   useEffect(() => {
     cinemaService.list().then((c) => {
       setCinemas(c)
-      if (c.length > 0 && !selectedCinema) setSelectedCinema(c[0].id)
-    })
-  }, [])
+      if (c.length > 0) {
+        const matched = cinemaParam && c.some((x) => x.id === cinemaParam) ? cinemaParam : null
+        setSelectedCinema((prev) => matched ?? (prev && c.some((x) => x.id === prev) ? prev : c[0].id))
+      }
+    }).catch(() => setCinemas([]))
+  }, [cinemaParam])
+
+  const handleSelectCinema = (id: string) => {
+    setSelectedCinema(id)
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.set('cinema', id)
+      return next
+    }, { replace: true })
+  }
 
   useEffect(() => {
     if (!selectedCinema) return
     setLoading(true)
     Promise.all([
-      showtimeService.byCinema(selectedCinema, selectedDate),
-      movieService.list(),
-    ]).then(([sts, allMovies]) => {
+      showtimeService.byCinema(selectedCinema, selectedDate).catch(() => []),
+      movieService.list().catch(() => []),
+    ]).then(async ([sts, backendMovies]) => {
+      let allMovies = backendMovies
+      if (allMovies.length === 0 && tmdbService.enabled) {
+        try {
+          const [nowPlaying, upcoming] = await Promise.all([
+            tmdbService.nowPlayingVN(12),
+            tmdbService.upcomingVN(8),
+          ])
+          allMovies = [...nowPlaying, ...upcoming]
+        } catch { /* ignore */ }
+      }
       setCinemaShowtimes(sts)
       // Tab "Tất cả" phải hiện cả phim Đang chiếu + Sắp chiếu (không dùng phim ENDED)
       const unique: Movie[] = []
@@ -94,9 +119,10 @@ export function MoviesPage() {
             <div className="cinema-card-list">
               {cinemas.map((c) => (
                 <button
+                  type="button"
                   key={c.id}
                   className={`cinema-card-select${selectedCinema === c.id ? ' is-selected' : ''}`}
-                  onClick={() => setSelectedCinema(c.id)}
+                  onClick={() => handleSelectCinema(c.id)}
                 >
                   <div className="cinema-card-select__name">{c.name}</div>
                   <div className="cinema-card-select__addr">{c.district || c.address}</div>
@@ -166,7 +192,13 @@ export function MoviesPage() {
             </div>
           ) : (
             <div className="movie-list" ref={listRef}>
-              {filtered.map((m) => <MovieRowWithShowtimes key={m.id} movie={m} showtimes={showtimesByMovie.get(m.id) ?? []} />)}
+              {filtered.map((m) => (
+                <MovieRowWithShowtimes
+                  key={m.id}
+                  movie={m}
+                  showtimes={fillShowtimeSlots(showtimesByMovie.get(m.id) ?? [], m.id, selectedCinema, selectedDate)}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -195,15 +227,11 @@ function MovieRowWithShowtimes({ movie, showtimes }: { movie: Movie; showtimes: 
         </div>
         {times.length > 0 ? (
           <div className="movie-row__showtimes">
-            {times.map((t) => {
-              // Suất thật (admin tạo) → đi thẳng đến đặt vé; suất mặc định → xem chi tiết phim
-              const to = String(t.id).startsWith('syn-') ? `/movies/${movie.id}` : `/booking/${t.id}`
-              return (
-                <Link key={t.id} to={to} className="showtime-chip" aria-label={`${movie.title} lúc ${t.time}`}>
-                  {t.time}
-                </Link>
-              )
-            })}
+            {times.map((t) => (
+              <Link key={t.id} to={`/booking/${t.id}`} className="showtime-chip" aria-label={`${movie.title} lúc ${t.time}`}>
+                {t.time}
+              </Link>
+            ))}
           </div>
         ) : movie.status === 'COMING_SOON' ? (
           <span className="badge badge--gold">Sắp chiếu</span>

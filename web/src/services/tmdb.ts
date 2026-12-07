@@ -37,25 +37,85 @@ interface TResponse {
   results: TMovie[]
 }
 
-/** Bộ đệm danh sách thể loại (id → tên tiếng Việt) */
+/** Bộ đệm danh sách thể loại (id → tên tiếng Việt) & response cache */
 let genreCache: Map<number, string> | null = null
+let genrePromise: Promise<Map<number, string>> | null = null
+
+const CACHE_TTL = 10 * 60 * 1000 // 10 phút
+const memCache = new Map<string, { exp: number; data: unknown }>()
+const inflight = new Map<string, Promise<unknown>>()
+
+function readCache<T>(key: string): T | null {
+  const mem = memCache.get(key)
+  if (mem && mem.exp > Date.now()) return mem.data as T
+  try {
+    const raw = sessionStorage.getItem(`cinega_tmdb_${key}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { exp: number; data: T }
+    if (parsed.exp > Date.now()) {
+      memCache.set(key, parsed)
+      return parsed.data
+    }
+    sessionStorage.removeItem(`cinega_tmdb_${key}`)
+  } catch { /* ignore storage errors */ }
+  return null
+}
+
+function writeCache<T>(key: string, data: T): void {
+  const entry = { exp: Date.now() + CACHE_TTL, data }
+  memCache.set(key, entry)
+  try {
+    sessionStorage.setItem(`cinega_tmdb_${key}`, JSON.stringify(entry))
+  } catch { /* ignore quota errors */ }
+}
+
+async function cached<T>(key: string, loader: () => Promise<T>): Promise<T> {
+  const hit = readCache<T>(key)
+  if (hit !== null) return hit
+  const running = inflight.get(key) as Promise<T> | undefined
+  if (running) return running
+  const p = loader()
+    .then((data) => {
+      writeCache(key, data)
+      inflight.delete(key)
+      return data
+    })
+    .catch((err) => {
+      inflight.delete(key)
+      throw err
+    })
+  inflight.set(key, p)
+  return p
+}
 
 async function fetchJson<T>(path: string): Promise<T> {
   const url = `${API}${path}${path.includes('?') ? '&' : '?'}api_key=${KEY}`
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`TMDB ${res.status}`)
-  return (await res.json()) as T
+  const ctrl = new AbortController()
+  const timer = window.setTimeout(() => ctrl.abort(), 8000)
+  try {
+    const res = await fetch(url, { signal: ctrl.signal })
+    if (!res.ok) throw new Error(`TMDB ${res.status}`)
+    return (await res.json()) as T
+  } finally {
+    window.clearTimeout(timer)
+  }
 }
 
 async function genres(): Promise<Map<number, string>> {
   if (genreCache) return genreCache
-  try {
-    const data = await fetchJson<{ genres: TGenre[] }>('/genre/movie/list?language=vi-VN')
-    genreCache = new Map(data.genres.map((g) => [g.id, g.name]))
-  } catch {
-    genreCache = new Map()
-  }
-  return genreCache
+  if (genrePromise) return genrePromise
+  genrePromise = (async () => {
+    try {
+      const data = await fetchJson<{ genres: TGenre[] }>('/genre/movie/list?language=vi-VN')
+      genreCache = new Map(data.genres.map((g) => [g.id, g.name]))
+    } catch {
+      genreCache = new Map()
+    } finally {
+      genrePromise = null
+    }
+    return genreCache
+  })()
+  return genrePromise
 }
 
 /** Chuyển kết quả TMDB thành Movie của CINEGA */
@@ -175,28 +235,37 @@ export const tmdbService = {
 
   /** Phim đang chiếu tại Việt Nam — /movie/now_playing với region=VN */
   async nowPlayingVN(limit = 12): Promise<Movie[]> {
-    const data = await fetchJson<TResponse>(
-      '/movie/now_playing?language=vi-VN&region=VN&page=1',
-    )
-    const list = data.results ?? []
-    const full = []
-    for (const t of list.slice(0, limit)) full.push(await mapMovie(t))
-    return full
+    return cached(`now_playing_${limit}`, async () => {
+      const [data] = await Promise.all([
+        fetchJson<TResponse>('/movie/now_playing?language=vi-VN&region=VN&page=1'),
+        genres(),
+      ])
+      const list = (data.results ?? []).slice(0, limit)
+      return Promise.all(list.map((t) => mapMovie(t)))
+    })
   },
 
   /** Phim sắp chiếu tại Việt Nam */
   async upcomingVN(limit = 8): Promise<Movie[]> {
-    const data = await fetchJson<TResponse>('/movie/upcoming?language=vi-VN&region=VN&page=1')
-    const list = data.results ?? []
-    const full = []
-    for (const t of list.slice(0, limit)) full.push(await mapMovie(t))
-    return full
+    return cached(`upcoming_${limit}`, async () => {
+      const [data] = await Promise.all([
+        fetchJson<TResponse>('/movie/upcoming?language=vi-VN&region=VN&page=1'),
+        genres(),
+      ])
+      const list = (data.results ?? []).slice(0, limit)
+      return Promise.all(list.map((t) => mapMovie(t)))
+    })
   },
 
   /** Chi tiết phim theo id TMDB */
   async movieById(tmdbId: number): Promise<Movie> {
-    const data = await fetchJson<TMovie>(`/movie/${tmdbId}?language=vi-VN`)
-    return mapMovie(data)
+    return cached(`movie_${tmdbId}`, async () => {
+      const [data] = await Promise.all([
+        fetchJson<TMovie>(`/movie/${tmdbId}?language=vi-VN`),
+        genres(),
+      ])
+      return mapMovie(data)
+    })
   },
 
   /** Đánh giá/comment của cộng đồng TMDB cho phim */

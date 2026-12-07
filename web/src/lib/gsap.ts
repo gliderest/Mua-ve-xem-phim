@@ -12,34 +12,62 @@ export const prefersReducedMotion = (): boolean =>
 
 /**
  * Scroll-reveal cho các element có [data-reveal].
- * Chỉ chạy 1 lần, dùng ScrollTrigger, không lắng nghe scroll thủ công.
+ * Tự động hiện ngay nếu element đã nằm trong viewport (tránh bị ẩn khi chuyển tab),
+ * và gắn .is-revealed vĩnh viễn để không bị mất khi re-render.
  */
 export function useReveal(ref: RefObject<HTMLElement | null>, deps: unknown[] = []) {
   useEffect(() => {
     const el = ref.current
-    if (!el || prefersReducedMotion()) {
-      el?.querySelectorAll('[data-reveal]').forEach((node) => node.classList.add('is-revealed'))
-      return
-    }
-    const targets = el.querySelectorAll('[data-reveal]')
+    if (!el) return
+    const targets = Array.from(el.querySelectorAll<HTMLElement>('[data-reveal]'))
     if (targets.length === 0) return
 
+    if (prefersReducedMotion()) {
+      targets.forEach((node) => node.classList.add('is-revealed'))
+      return
+    }
+
+    const revealNow = (node: HTMLElement, delay = 0) => {
+      if (node.classList.contains('is-revealed')) return
+      gsap.to(node, {
+        y: 0,
+        opacity: 1,
+        duration: 0.65,
+        delay,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+        onComplete: () => node.classList.add('is-revealed'),
+      })
+    }
+
     const ctx = gsap.context(() => {
-      targets.forEach((target, i) => {
-        gsap.to(target, {
-          y: 0,
-          opacity: 1,
-          duration: 0.9,
-          delay: Math.min(i * 0.06, 0.6),
-          ease: 'power3.out',
-          scrollTrigger: {
-            trigger: target as HTMLElement,
-            start: 'top 88%',
-          },
-        })
+      const vh = window.innerHeight || 900
+      let visibleIdx = 0
+      targets.forEach((target) => {
+        if (target.classList.contains('is-revealed')) return
+        const rect = target.getBoundingClientRect()
+        if (rect.top < vh * 0.96) {
+          revealNow(target, Math.min(visibleIdx * 0.05, 0.35))
+          visibleIdx++
+        } else {
+          gsap.to(target, {
+            y: 0,
+            opacity: 1,
+            duration: 0.75,
+            ease: 'power3.out',
+            clearProps: 'transform,opacity',
+            scrollTrigger: {
+              trigger: target,
+              start: 'top 90%',
+              once: true,
+              onEnter: () => target.classList.add('is-revealed'),
+            },
+            onComplete: () => target.classList.add('is-revealed'),
+          })
+        }
       })
     }, el)
-    // Refresh sau khi DOM hoàn chỉnh (phim vừa load)
+
     const t = window.setTimeout(() => ScrollTrigger.refresh(), 160)
 
     return () => {
@@ -50,7 +78,7 @@ export function useReveal(ref: RefObject<HTMLElement | null>, deps: unknown[] = 
   }, [ref, ...deps])
 }
 
-/** Page transition nhẹ: fade + translate */
+/** Page transition nhẹ: fade + translate, clear transform sau khi xong để không phá position:fixed */
 export function usePageEnter(ref: RefObject<HTMLElement | null>, deps: unknown[] = []) {
   useEffect(() => {
     const el = ref.current
@@ -58,8 +86,8 @@ export function usePageEnter(ref: RefObject<HTMLElement | null>, deps: unknown[]
     const ctx = gsap.context(() => {
       gsap.fromTo(
         el,
-        { opacity: 0, y: 18 },
-        { opacity: 1, y: 0, duration: 0.6, ease: 'power3.out' },
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out', clearProps: 'transform,opacity' },
       )
     }, el)
     return () => ctx.revert()

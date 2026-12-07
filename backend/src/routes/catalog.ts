@@ -89,51 +89,61 @@ catalogRouter.get('/movies/:id', async (req: Request, res, next) => {
   } catch (e) { next(e) }
 })
 
+const DEFAULT_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15']
+
 /* ---------------- Showtimes của phim --------------------
-   Trả suất thật trong DB, đồng thời bổ sung suất mặc định cho phim
-   ĐANG CHIẾU ở mọi rạp (đồng bộ với tab Phim). Suất mặc định có id
-   dạng `syn-...` do frontend tự chuyển hướng phù hợp.
+   Trả suất thật trong DB, đồng thời bổ sung đủ các slot giờ chiếu
+   cho MỌI phim (trừ ENDED) ở MỌI rạp trong 7 ngày tới,
+   kể cả phim vừa đồng bộ/cập nhật từ TMDB.
    -------------------------------------------------------- */
 catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
   try {
     const movieId = req.params.id
-    const movieRes = await supabaseAdmin.from('movies').select('status, duration_minutes').eq('id', movieId).maybeSingle()
+    const isTmdbId = movieId.startsWith('tmdb-')
+    const movieRes = isTmdbId
+      ? await supabaseAdmin.from('movies').select('id, status, duration_minutes').eq('tmdb_id', Number(movieId.slice(5))).maybeSingle()
+      : await supabaseAdmin.from('movies').select('id, status, duration_minutes').eq('id', movieId).maybeSingle()
     if (movieRes.error) throw movieRes.error
 
-    const { data: real, error: stErr } = await supabaseAdmin
-      .from('showtimes')
-      .select('*, cinema:cinemas(name, district), room:rooms(name)')
-      .eq('movie_id', movieId)
-      .gte('start_time', new Date().toISOString())
-      .order('start_time', { ascending: true })
-    if (stErr) throw stErr
-
+    const resolvedMovieId = (movieRes.data as { id?: string } | null)?.id ?? movieId
     const status = (movieRes.data as { status?: string } | null)?.status
-    if (status !== 'NOW_SHOWING') {
-      ok(res, real ?? [])
+
+    const real = !resolvedMovieId.startsWith('tmdb-')
+      ? (await supabaseAdmin
+          .from('showtimes')
+          .select('*, cinema:cinemas(name, district), room:rooms(name)')
+          .eq('movie_id', resolvedMovieId)
+          .gte('start_time', new Date().toISOString())
+          .order('start_time', { ascending: true })).data ?? []
+      : []
+
+    if (status === 'ENDED') {
+      ok(res, real)
       return
     }
 
-    // Phim đang chiếu → bổ sung suất mặc định cho rạp chưa có suất thật
-    const { data: cinemas, error: cErr } = await supabaseAdmin.from('cinemas').select('id, name, district')
+    const [{ data: cinemas, error: cErr }, { data: rooms }] = await Promise.all([
+      supabaseAdmin.from('cinemas').select('id, name, district').order('name'),
+      supabaseAdmin.from('rooms').select('id, cinema_id').order('created_at'),
+    ])
     if (cErr) throw cErr
 
-    const { data: rooms } = await supabaseAdmin.from('rooms').select('id, cinema_id').order('created_at')
+    const existingSlotKeys = new Set<string>()
+    for (const s of real as Array<{ cinema_id: string; date: string; start_time: string }>) {
+      const hhmm = (s.start_time ?? '').slice(11, 16)
+      existingSlotKeys.add(`${s.cinema_id}|${s.date}|${hhmm}`)
+    }
 
-    const moviesWithReal = new Set<string>()
-    for (const s of real ?? []) moviesWithReal.add((s as { cinema_id: string }).cinema_id)
-
-    const DEFAULT_TIMES = ['10:00', '13:30', '17:00', '20:30']
     const synthetic: any[] = []
     for (let d = 0; d < 7; d++) {
       const date = new Date(Date.now() + d * 86400000).toISOString().slice(0, 10)
       for (const c of cinemas ?? []) {
-        if (moviesWithReal.has(c.id)) continue
         const room = (rooms ?? []).find((r: { cinema_id: string }) => r.cinema_id === c.id)
-        for (const t of DEFAULT_TIMES) {
+        for (const t of DEFAULT_SHOWTIME_SLOTS) {
+          if (existingSlotKeys.has(`${c.id}|${date}|${t}`)) continue
           synthetic.push({
-            id: `syn-${c.id}-${movieId}-${date}-${t}`,
-            movie_id: movieId,
+            id: `syn-${c.id}-${resolvedMovieId}-${date}-${t}`,
+            movie_id: resolvedMovieId,
             cinema_id: c.id,
             room_id: room?.id ?? null,
             date,
@@ -148,7 +158,7 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
       }
     }
 
-    const all = [...(real ?? []), ...synthetic].sort((a: any, b: any) =>
+    const all = [...real, ...synthetic].sort((a: any, b: any) =>
       (a.start_time ?? '').localeCompare(b.start_time ?? ''),
     )
     ok(res, all)
@@ -173,42 +183,44 @@ catalogRouter.get('/cinemas/:id', async (req: Request, res, next) => {
   } catch (e) { next(e) }
 })
 
-/* ---------------- Showtimes của rạp — mặc định mọi phim đang chiếu đều có suất ---------------- */
+/* ---------------- Showtimes của rạp — mọi phim đang hoạt động đều có đủ slot ---------------- */
 catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
   try {
     const cinemaId = req.params.id
     const date = (req.query.date as string) || new Date().toISOString().slice(0, 10)
 
-    // 1. Lấy suất chiếu thực có trong DB cho rạp + ngày này
-    const { data: existing, error: stErr } = await supabaseAdmin
-      .from('showtimes')
-      .select('*, movie:movies(id, title, poster_url, status, duration_minutes, genre)')
-      .eq('cinema_id', cinemaId)
-      .eq('date', date)
-      .order('start_time', { ascending: true })
+    const [{ data: existing, error: stErr }, { data: activeMovies, error: mvErr }, { data: rooms }] = await Promise.all([
+      supabaseAdmin
+        .from('showtimes')
+        .select('*, movie:movies(id, title, poster_url, status, duration_minutes, genre)')
+        .eq('cinema_id', cinemaId)
+        .eq('date', date)
+        .order('start_time', { ascending: true }),
+      supabaseAdmin
+        .from('movies')
+        .select('id, title, poster_url, status, duration_minutes, genre')
+        .neq('status', 'ENDED'),
+      supabaseAdmin
+        .from('rooms')
+        .select('id')
+        .eq('cinema_id', cinemaId)
+        .order('created_at')
+        .limit(1),
+    ])
     if (stErr) throw stErr
-
-    // 2. Lấy tất cả phim đang chiếu
-    const { data: nowMovies, error: mvErr } = await supabaseAdmin
-      .from('movies').select('id, title, poster_url, status, duration_minutes, genre')
-      .eq('status', 'NOW_SHOWING')
     if (mvErr) throw mvErr
 
-    // 3. Lấy 1 phòng của rạp này (dùng phòng đầu tiên tìm được)
-    const { data: rooms } = await supabaseAdmin
-      .from('rooms').select('id').eq('cinema_id', cinemaId).limit(1)
     const fallbackRoomId = rooms?.[0]?.id ?? null
+    const existingKeys = new Set(
+      (existing ?? []).map((s: any) => `${s.movie_id}|${(s.start_time ?? '').slice(11, 16)}`),
+    )
 
-    // 4. Tạo suất mặc định cho phim chưa có suất tại rạp này
-    const EXISTING_MOVIE_IDS = new Set((existing ?? []).map((s: any) => s.movie_id))
-    const DEFAULT_TIMES = ['10:00', '13:30', '17:00', '20:30'] // 4 suất/ngày/phim
     const synthetic: any[] = []
-
-    for (const mv of nowMovies ?? []) {
-      if (EXISTING_MOVIE_IDS.has(mv.id)) continue
-      for (const t of DEFAULT_TIMES) {
+    for (const mv of activeMovies ?? []) {
+      for (const t of DEFAULT_SHOWTIME_SLOTS) {
+        if (existingKeys.has(`${mv.id}|${t}`)) continue
         synthetic.push({
-          id: `syn-${cinemaId}-${mv.id}-${date}-${t}`, // pseudo-id
+          id: `syn-${cinemaId}-${mv.id}-${date}-${t}`,
           movie_id: mv.id,
           cinema_id: cinemaId,
           room_id: fallbackRoomId,
@@ -218,12 +230,11 @@ catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
           price_standard: 90000,
           price_vip: 120000,
           movie: mv,
-          _synthetic: true, // đánh dấu suất tự tạo
+          _synthetic: true,
         })
       }
     }
 
-    // 5. Merge: suất thật + suất mặc định, sắp xếp theo giờ
     const all = [...(existing ?? []), ...synthetic].sort((a: any, b: any) =>
       (a.start_time ?? '').localeCompare(b.start_time ?? ''),
     )
@@ -244,8 +255,121 @@ catalogRouter.get('/rooms/:id', async (req: Request, res, next) => {
 })
 
 /* ---------------- Showtime detail + seats ---------------- */
+const SYN_RE = /^syn-([0-9a-f-]{36})-([0-9a-f-]{36}|tmdb-\d+)-(\d{4}-\d{2}-\d{2})-(\d{2}:\d{2})$/i
+
+async function ensureTmdbMovieInDb(tmdbId: number): Promise<{ id: string; duration_minutes?: number | null } | null> {
+  const { data: existing } = await supabaseAdmin
+    .from('movies')
+    .select('id, duration_minutes')
+    .eq('tmdb_id', tmdbId)
+    .maybeSingle()
+  if (existing) return existing as { id: string; duration_minutes?: number | null }
+
+  let payload: Record<string, unknown> = {
+    tmdb_id: tmdbId,
+    title: `Phim TMDB #${tmdbId}`,
+    status: 'NOW_SHOWING',
+  }
+
+  if (env.TMDB_API_KEY) {
+    try {
+      const r = await fetch(`https://api.themoviedb.org/3/movie/${tmdbId}?language=vi-VN&api_key=${env.TMDB_API_KEY}`)
+      if (r.ok) {
+        const m = (await r.json()) as {
+          title?: string; original_title?: string; overview?: string; release_date?: string;
+          poster_path?: string | null; backdrop_path?: string | null; vote_average?: number;
+          vote_count?: number; genres?: Array<{ id: number; name: string }>; runtime?: number;
+        }
+        payload = {
+          tmdb_id: tmdbId,
+          title: m.title || m.original_title || `Phim TMDB #${tmdbId}`,
+          original_title: m.original_title ?? null,
+          overview: m.overview?.trim() || null,
+          duration_minutes: m.runtime ?? 120,
+          genre: (m.genres ?? []).slice(0, 3).map((g) => g.name),
+          release_date: m.release_date || null,
+          poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : null,
+          backdrop_url: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : null,
+          rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
+          vote_count: m.vote_count ?? 0,
+          status: m.release_date && m.release_date <= new Date().toISOString().slice(0, 10) ? 'NOW_SHOWING' : 'COMING_SOON',
+        }
+      }
+    } catch { /* fallback to minimal payload */ }
+  }
+
+  const { data: upserted, error } = await supabaseAdmin
+    .from('movies')
+    .upsert(payload, { onConflict: 'tmdb_id' })
+    .select('id, duration_minutes')
+    .single()
+  if (error) throw error
+  return upserted as { id: string; duration_minutes?: number | null }
+}
+
+async function resolveSyntheticShowtime(rawId: string) {
+  const m = SYN_RE.exec(rawId)
+  if (!m) return null
+  const [, cinemaId, rawMovieId, date, hhmm] = m
+  const startIso = `${date}T${hhmm}:00`
+
+  const movie = rawMovieId.startsWith('tmdb-')
+    ? await ensureTmdbMovieInDb(Number(rawMovieId.slice(5)))
+    : (await supabaseAdmin.from('movies').select('id, duration_minutes').eq('id', rawMovieId).maybeSingle()).data
+
+  if (!movie?.id) return null
+
+  // Kiểm tra nếu đã có suất chiếu thật trùng rạp + phim + giờ bắt đầu
+  const { data: existing } = await supabaseAdmin
+    .from('showtimes')
+    .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')
+    .eq('cinema_id', cinemaId)
+    .eq('movie_id', movie.id)
+    .eq('date', date)
+    .gte('start_time', startIso)
+    .lte('start_time', `${date}T${hhmm}:59`)
+    .limit(1)
+    .maybeSingle()
+  if (existing) return existing
+
+  const { data: room } = await supabaseAdmin
+    .from('rooms')
+    .select('id')
+    .eq('cinema_id', cinemaId)
+    .order('created_at')
+    .limit(1)
+    .maybeSingle()
+  if (!room?.id) return null
+
+  const durationMs = ((movie as { duration_minutes?: number | null }).duration_minutes ?? 120) * 60_000
+  const endIso = new Date(new Date(startIso).getTime() + durationMs).toISOString()
+
+  const { data: created, error } = await supabaseAdmin
+    .from('showtimes')
+    .insert({
+      movie_id: movie.id,
+      cinema_id: cinemaId,
+      room_id: room.id,
+      date,
+      start_time: startIso,
+      end_time: endIso,
+      price_standard: 90000,
+      price_vip: 120000,
+    })
+    .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')
+    .single()
+  if (error) throw error
+  return created
+}
+
 catalogRouter.get('/showtimes/:id', async (req: Request, res, next) => {
   try {
+    if (req.params.id.startsWith('syn-')) {
+      const resolved = await resolveSyntheticShowtime(req.params.id)
+      if (!resolved) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
+      ok(res, resolved)
+      return
+    }
     const { data, error } = await supabaseAdmin
       .from('showtimes')
       .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')

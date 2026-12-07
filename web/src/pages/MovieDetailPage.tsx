@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { movieService, cinemaService } from '@/services/api'
+import { movieService, cinemaService, fillShowtimeSlots } from '@/services/api'
 import { tmdbService } from '@/services/tmdb'
 import { PosterArt } from '@/components/svg/PosterArt'
 import { IconArrowLeft, IconClock, IconPlay, IconCalendar } from '@/components/svg/Icons'
@@ -36,9 +36,15 @@ export function MovieDetailPage() {
     let alive = true
     setLoading(true)
     Promise.all([
-      movieService.byId(id),
-      movieService.showtimes(id),
-      cinemaService.list(),
+      movieService.byId(id).catch(async (err) => {
+        if (id.startsWith('tmdb-') && tmdbService.enabled) {
+          const tmdbId = Number(id.replace('tmdb-', ''))
+          if (!Number.isNaN(tmdbId)) return tmdbService.movieById(tmdbId)
+        }
+        throw err
+      }),
+      movieService.showtimes(id).catch(() => []),
+      cinemaService.list().catch(() => []),
     ])
       .then(([m, st, cs]) => {
         if (!alive) return
@@ -55,22 +61,32 @@ export function MovieDetailPage() {
     }
   }, [id])
 
-  const dates = useMemo(
-    () => Array.from(new Set(showtimes.map((s) => s.date))).sort(),
-    [showtimes],
-  )
+  const dates = useMemo(() => {
+    const set = new Set<string>(showtimes.map((s) => s.date))
+    for (let i = 0; i < 7; i++) {
+      const d = new Date()
+      d.setDate(d.getDate() + i)
+      set.add(d.toISOString().slice(0, 10))
+    }
+    return Array.from(set).sort()
+  }, [showtimes])
 
   const groupedByCinema = useMemo(() => {
     const map = new Map<string, Showtime[]>()
+    const realByCinema = new Map<string, Showtime[]>()
     showtimes
       .filter((s) => s.date === selectedDate)
       .forEach((s) => {
-        const list = map.get(s.cinemaId) ?? []
+        const list = realByCinema.get(s.cinemaId) ?? []
         list.push(s)
-        map.set(s.cinemaId, list)
+        realByCinema.set(s.cinemaId, list)
       })
+    for (const cinema of Object.values(cinemas)) {
+      const existing = realByCinema.get(cinema.id) ?? []
+      map.set(cinema.id, movie ? fillShowtimeSlots(existing, movie.id, cinema.id, selectedDate) : existing)
+    }
     return map
-  }, [showtimes, selectedDate])
+  }, [showtimes, cinemas, selectedDate, movie])
 
   if (loading) {
     return (
@@ -140,7 +156,7 @@ export function MovieDetailPage() {
             <span>{movie.durationMinutes} phút</span>
           </div>
           <div className="detail-info__actions">
-            {movie.status === 'NOW_SHOWING' && (
+            {movie.status !== 'ENDED' && (
               <a href="#showtimes" className="btn btn--gold btn--lg">
                 <IconPlay size={20} /> Đặt vé ngay
               </a>
@@ -276,17 +292,7 @@ function SectionShowtimes({ groupedByCinema, dates, cinemas, selectedDate, onDat
                       .sort((a, b) => a.startTime.localeCompare(b.startTime))
                       .map((st) => {
                         const time = new Date(st.startTime)
-                        const isDemo = String(st.id).startsWith('syn-')
-                        return isDemo ? (
-                          <span
-                            key={st.id}
-                            className="showtime-chip showtime-chip--demo"
-                            title="Suất chiếu mẫu — sẽ chính thức khi quản trị viên xác nhận."
-                          >
-                            {time.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                            <small>{formatVND(st.priceStandard)}</small>
-                          </span>
-                        ) : (
+                        return (
                           <Link key={st.id} to={`/booking/${st.id}`} className="showtime-chip">
                             {time.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                             <small>{formatVND(st.priceStandard)}</small>
