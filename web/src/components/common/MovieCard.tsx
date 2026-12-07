@@ -61,7 +61,9 @@ export function MovieCard({ movie }: { movie: Movie }) {
   return (
     <article className="movie-card" data-reveal>
       <div className="movie-card__poster">
-        <PosterOrArt movie={movie} />
+        <Link to={`/movies/${movie.id}`} aria-label={`Xem chi tiết ${movie.title}`} style={{ display: 'block', width: '100%', height: '100%' }}>
+          <PosterOrArt movie={movie} />
+        </Link>
         <div className="movie-card__badges">
           <span className={`badge ${st.cls}`}>{st.label}</span>
           <span className="badge">{movie.rated || movie.language || '2D'}</span>

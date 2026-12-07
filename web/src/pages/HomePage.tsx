@@ -30,12 +30,11 @@ export function HomePage() {
         } else if (tmdbService.enabled) {
           // Fallback to TMDB client-side if backend returns empty and TMDB is enabled
           console.info('[HomePage] Backend returned empty movies, trying TMDB client-side')
-          const nowPlaying = await tmdbService.nowPlayingVN(12)
-          const upcoming = await tmdbService.upcomingVN(8)
-
-          // Combine and format as Movie objects (tmdbService already returns Movie format)
-          const allMovies = [...nowPlaying, ...upcoming]
-          if (isMounted) setMovies(allMovies)
+          const [nowPlaying, upcoming] = await Promise.all([
+            tmdbService.nowPlayingVN(12),
+            tmdbService.upcomingVN(8),
+          ])
+          if (isMounted) setMovies([...nowPlaying, ...upcoming])
         } else {
           // No data from either source
           if (isMounted) setMovies([])
@@ -45,10 +44,11 @@ export function HomePage() {
         // If backend fails but TMDB is available, try TMDB as fallback
         if (tmdbService.enabled) {
           try {
-            const nowPlaying = await tmdbService.nowPlayingVN(12)
-            const upcoming = await tmdbService.upcomingVN(8)
-            const allMovies = [...nowPlaying, ...upcoming]
-            if (isMounted) setMovies(allMovies)
+            const [nowPlaying, upcoming] = await Promise.all([
+              tmdbService.nowPlayingVN(12),
+              tmdbService.upcomingVN(8),
+            ])
+            if (isMounted) setMovies([...nowPlaying, ...upcoming])
           } catch (tmdbError) {
             console.error('[HomePage] TMDB fallback also failed:', tmdbError)
             if (isMounted) setMovies([])

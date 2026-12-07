@@ -1,327 +1,644 @@
 /* ============================================================
    CINEGA — LIGHT THEME OVERRIDES
-   Import SAU components.css để đảm bảo light mode luôn thắng.
-   Các vùng full-bleed hero (cinema-photo, page-hero--dark,
-   detail-hero--full) GIỮ NGUYÊN style dark như dark mode để
-   màu chữ y hệt nhau; chỉ body/content phía dưới mới sáng.
+   Imported LAST in main.tsx so light-mode rules win cleanly.
+   Full-bleed image heroes (.hero--slide, .detail-hero--full) keep
+   crisp white text over their dark backdrop scrims and feather
+   smoothly into var(--bg-primary).
    ============================================================ */
 
-/* ---------- Cinema photo (About/Contact) — giữ DARK ---------- */
-[data-theme='light'] .cinema-photo::before {
-  background: linear-gradient(90deg, rgba(9, 8, 7, 0.88) 0%, rgba(9, 8, 7, 0.55) 50%, rgba(9, 8, 7, 0.3) 100%);
+/* ---------- Global texture & scrollbar ---------- */
+[data-theme='light'] body::after {
+  opacity: 0.16;
 }
+
+[data-theme='light'] ::-webkit-scrollbar-track {
+  background: var(--bg-primary);
+}
+
+[data-theme='light'] ::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-color: var(--bg-primary);
+}
+
+[data-theme='light'] ::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+/* ---------- Navbar & Mobile Drawer ---------- */
+[data-theme='light'] .nav {
+  background: var(--grad-nav);
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 28px -12px rgba(145, 52, 0, 0.4);
+}
+
+[data-theme='light'] .nav__logo,
+[data-theme='light'] .nav__logo-dot,
+[data-theme='light'] .nav__link,
+[data-theme='light'] .nav__link:hover,
+[data-theme='light'] .nav__link.is-active,
+[data-theme='light'] .nav__burger,
+[data-theme='light'] .nav .btn--ghost {
+  color: #fff;
+}
+
+[data-theme='light'] .nav .btn--ghost {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+[data-theme='light'] .nav .btn--ghost:hover {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+[data-theme='light'] .nav .btn--surface {
+  background: #fff;
+  color: var(--accent-strong);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+[data-theme='light'] .theme-toggle {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+[data-theme='light'] .theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+[data-theme='light'] .nav__drawer {
+  background: rgba(251, 248, 243, 0.98);
+}
+
+[data-theme='light'] .nav__drawer a {
+  color: var(--text-primary);
+}
+
+[data-theme='light'] .nav__drawer a:hover {
+  color: var(--accent);
+}
+
+/* ---------- Home Hero Slideshow (image backdrop -> white text, cream feather) ---------- */
+[data-theme='light'] .hero--slide {
+  background: #140e0a;
+}
+
+[data-theme='light'] .hero--slide .hero__title {
+  color: #fff;
+}
+
+[data-theme='light'] .hero--slide .hero__eyebrow {
+  color: #ffb074;
+}
+
+[data-theme='light'] .hero--slide .hero__slide-copy .hero__lede {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+[data-theme='light'] .hero--slide .hero__meta {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+[data-theme='light'] .hero--slide .hero__meta strong {
+  color: #ffb074;
+}
+
+[data-theme='light'] .hero--slide .hero__actions .btn--ghost {
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #fff;
+  background: rgba(20, 14, 8, 0.35);
+}
+
+[data-theme='light'] .hero--slide .hero__actions .btn--ghost:hover {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+[data-theme='light'] .hero__arrow {
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #fff;
+  background: rgba(20, 14, 8, 0.42);
+}
+
+[data-theme='light'] .hero__arrow:hover {
+  background: rgba(217, 85, 6, 0.72);
+  border-color: #ffb074;
+  color: #fff;
+}
+
+[data-theme='light'] .hero::after {
+  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
+}
+
+/* ---------- Editorial Light Sections (CinemaStrip, About, Contact) ---------- */
+[data-theme='light'] .cinema-photo::before {
+  display: none;
+}
+
+[data-theme='light'] .cinema-photo--plain {
+  background:
+    radial-gradient(ellipse 70% 80% at 85% 10%, rgba(217, 85, 6, 0.09), transparent 55%),
+    radial-gradient(ellipse 60% 70% at 10% 90%, rgba(242, 116, 34, 0.06), transparent 50%),
+    linear-gradient(180deg, #faf4e8 0%, #f3ead8 100%);
+}
+
+[data-theme='light'] .cinema-photo--strip {
+  background:
+    radial-gradient(ellipse 60% 90% at 50% -20%, rgba(217, 85, 6, 0.10), transparent 60%),
+    linear-gradient(180deg, #f6ede0 0%, #efe3cf 100%);
+}
+
+[data-theme='light'] .cinema-strip {
+  border-color: var(--border);
+}
+
 [data-theme='light'] .cinema-photo .section-title,
 [data-theme='light'] .cinema-photo h1,
 [data-theme='light'] .cinema-photo h2,
-[data-theme='light'] .cinema-photo h3 {
-  color: #fff;
-}
-[data-theme='light'] .cinema-photo .eyebrow,
-[data-theme='light'] .cinema-photo .nav__logo-dot {
-  color: #ffc79a;
-}
-[data-theme='light'] .cinema-photo > .container > p,
-[data-theme='light'] .cinema-photo .section-head p,
-[data-theme='light'] .cinema-photo p {
-  color: rgba(255, 255, 255, 0.85);
-}
-[data-theme='light'] .cinema-photo .card {
-  background: var(--grad-soft);
-  border-color: var(--border);
-}
-[data-theme='light'] .cinema-photo .card h2,
-[data-theme='light'] .cinema-photo .card h3,
-[data-theme='light'] .cinema-photo .card h4,
-[data-theme='light'] .cinema-photo .card strong {
+[data-theme='light'] .cinema-photo h3,
+[data-theme='light'] .cinema-photo h4,
+[data-theme='light'] .cinema-photo strong {
   color: var(--text-primary);
 }
-[data-theme='light'] .cinema-photo .card p,
-[data-theme='light'] .cinema-photo .card li {
-  color: var(--text-secondary);
-}
-[data-theme='light'] .cinema-photo .card .nav__logo-dot,
-[data-theme='light'] .cinema-photo .card span.nav__logo-dot {
-  color: var(--accent-strong);
-}
-[data-theme='light'] .cinema-photo .field input,
-[data-theme='light'] .cinema-photo .field textarea,
-[data-theme='light'] .cinema-photo .field select {
-  background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #fff;
-}
-[data-theme='light'] .cinema-photo .field label {
-  color: rgba(255, 255, 255, 0.78);
-}
-[data-theme='light'] .cinema-photo .btn--ghost,
-[data-theme='light'] .cinema-photo .btn--surface {
-  background: rgba(0, 0, 0, 0.22);
-  border-color: rgba(255, 255, 255, 0.35);
-  color: #fff;
+
+[data-theme='light'] .cinema-photo .eyebrow,
+[data-theme='light'] .cinema-photo .nav__logo-dot {
+  color: var(--accent);
 }
 
-/* ---------- Page hero (Movies) — giữ DARK ---------- */
+[data-theme='light'] .cinema-photo > .container > p,
+[data-theme='light'] .cinema-photo .section-head p,
+[data-theme='light'] .cinema-photo p,
+[data-theme='light'] .cinema-photo li {
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] .cinema-photo .btn--ghost {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+[data-theme='light'] .cinema-photo .btn--ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---------- Movies Page Hero (warm sand editorial header) ---------- */
 [data-theme='light'] .page-hero--dark {
   background:
-    radial-gradient(ellipse 60% 90% at 50% -20%, rgba(232, 98, 12, 0.22), transparent 60%),
-    linear-gradient(180deg, #241709 0%, #3a200e 100%);
-  color: #fff;
+    radial-gradient(ellipse 65% 95% at 50% -15%, rgba(217, 85, 6, 0.12), transparent 60%),
+    linear-gradient(180deg, #f8f0e3 0%, #efe4d1 100%);
+  color: var(--text-primary);
 }
+
+[data-theme='light'] .page-hero--dark::after {
+  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
+}
+
 [data-theme='light'] .page-hero--dark .section-title,
 [data-theme='light'] .page-hero--dark h1,
 [data-theme='light'] .page-hero--dark h2 {
-  color: #fff;
-}
-[data-theme='light'] .page-hero--dark .eyebrow {
-  color: var(--accent-strong);
-}
-[data-theme='light'] .page-hero--dark .hero-label {
-  color: rgba(255, 255, 255, 0.5);
-}
-[data-theme='light'] .page-hero--dark .field label {
-  color: rgba(255, 255, 255, 0.78);
-}
-[data-theme='light'] .page-hero--dark .field input {
-  background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #fff;
-}
-[data-theme='light'] .page-hero--dark .field input::placeholder {
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--text-primary);
 }
 
-/* ---------- Cinema cards + date pills (Movies) — giữ DARK glass ---------- */
-[data-theme='light'] .cinema-card-select {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  box-shadow: none;
+[data-theme='light'] .page-hero--dark .eyebrow {
+  color: var(--accent);
 }
+
+[data-theme='light'] .page-hero--dark .hero-label {
+  color: var(--text-muted);
+}
+
+[data-theme='light'] .page-hero--dark .field label {
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] .page-hero--dark .field input {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(43, 28, 14, 0.05);
+}
+
+[data-theme='light'] .page-hero--dark .field input::placeholder {
+  color: var(--text-faint);
+}
+
+[data-theme='light'] .page-hero--dark .btn--ghost {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+[data-theme='light'] .page-hero--dark .page-hero__ticker {
+  border-color: var(--border);
+}
+
+[data-theme='light'] .page-hero--dark .page-hero__ticker-track span {
+  color: rgba(71, 56, 43, 0.55);
+}
+
+[data-theme='light'] .page-hero--dark .page-hero__float {
+  background: var(--accent);
+  opacity: 0.45;
+}
+
+/* Cinema cards & date pills */
+[data-theme='light'] .cinema-card-select {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: 0 4px 14px -6px rgba(43, 28, 14, 0.10);
+}
+
 [data-theme='light'] .cinema-card-select:hover {
   border-color: var(--accent);
-  background: rgba(232, 98, 12, 0.08);
+  background: #fffdf9;
+  box-shadow: 0 10px 24px -10px rgba(217, 85, 6, 0.18);
 }
+
 [data-theme='light'] .cinema-card-select.is-selected {
-  border-color: var(--accent-strong);
-  background: linear-gradient(135deg, rgba(232, 98, 12, 0.15), rgba(255, 138, 61, 0.08));
-  box-shadow: 0 0 0 3px rgba(232, 98, 12, 0.25);
+  border-color: var(--accent);
+  background: linear-gradient(135deg, #ffffff 0%, #fff4eb 100%);
+  box-shadow: 0 0 0 3px rgba(217, 85, 6, 0.18), 0 10px 24px -10px rgba(217, 85, 6, 0.22);
 }
+
 [data-theme='light'] .cinema-card-select__name {
-  color: #fff;
+  color: var(--text-primary);
 }
+
 [data-theme='light'] .cinema-card-select__addr {
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--text-muted);
 }
+
+[data-theme='light'] .cinema-card-select.is-selected .cinema-card-select__addr {
+  color: var(--text-secondary);
+}
+
 [data-theme='light'] .date-pill {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.15);
-  color: rgba(255, 255, 255, 0.8);
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
 }
+
 [data-theme='light'] .date-pill:hover {
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent);
+  background: var(--accent-faint);
 }
+
 [data-theme='light'] .date-pill.is-selected {
   background: var(--grad-gold);
   color: #fff;
   border-color: transparent;
 }
+
 [data-theme='light'] .page-hero--dark .showtime-chip {
-  background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: #fff;
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
+
 [data-theme='light'] .page-hero--dark .showtime-chip:hover {
-  border-color: var(--accent-strong);
-  background: rgba(232, 98, 12, 0.18);
-  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent-faint);
+  color: var(--accent-strong);
 }
+
 [data-theme='light'] .page-hero--dark .showtime-chip.is-selected {
   background: var(--grad-gold);
   color: #fff;
   border-color: transparent;
 }
 
-/* ---------- Movie detail hero — giữ DARK ---------- */
+/* ---------- Movie Detail Hero (backdrop image -> white text, cream feather) ---------- */
 [data-theme='light'] .detail-hero--full {
-  background: linear-gradient(180deg, #201018 0%, #140b10 100%);
+  background: linear-gradient(180deg, #241812 0%, #160e0a 100%);
   color: #fff;
+  border-bottom-color: var(--border);
 }
+
 [data-theme='light'] .detail-hero--full::after {
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--feather-dark) 100%);
+  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
 }
+
 [data-theme='light'] .detail-hero--full .detail-crumb,
 [data-theme='light'] .detail-hero--full .detail-crumb a {
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.82);
 }
+
 [data-theme='light'] .detail-hero--full .detail-crumb a:hover {
   color: #fff;
 }
+
 [data-theme='light'] .detail-hero--full .detail-crumb span:last-child {
-  color: var(--accent-strong);
+  color: #ffb074;
 }
+
 [data-theme='light'] .detail-hero--full .detail-info__title {
   color: #fff;
 }
-[data-theme='light'] .detail-hero--full .detail-info__meta,
-[data-theme='light'] .detail-hero--full .detail-info__desc,
-[data-theme='light'] .detail-hero--full .detail-info__meta-item dd,
-[data-theme='light'] .detail-hero--full .detail-info__meta-item dt {
-  color: rgba(255, 255, 255, 0.82);
-}
+
 [data-theme='light'] .detail-hero--full .detail-info__sub,
 [data-theme='light'] .detail-hero--full .detail-info__sub span {
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.85);
 }
+
 [data-theme='light'] .detail-hero--full .btn--ghost {
-  background: rgba(0, 0, 0, 0.22);
-  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(20, 14, 8, 0.35);
+  border-color: rgba(255, 255, 255, 0.45);
   color: #fff;
 }
-[data-theme='light'] .detail-track,
+
+[data-theme='light'] .detail-hero--full .btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: #fff;
+  color: #fff;
+}
+
 [data-theme='light'] .detail-trailer {
-  background: #0d0d11;
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+[data-theme='light'] .detail-trailer__fallback {
+  background: var(--bg-secondary);
+}
+
+[data-theme='light'] .detail-trailer__note {
+  color: var(--text-primary);
+  background: rgba(251, 248, 243, 0.88);
+  padding: 0.35rem 0.75rem;
+  backdrop-filter: blur(6px);
+}
+
+/* ---------- Movie Cards & Movie Rows ---------- */
+[data-theme='light'] .movie-card {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-soft);
+}
+
+[data-theme='light'] .movie-card:hover {
   border-color: var(--border-accent);
+  box-shadow: var(--shadow-card);
 }
 
-/* ---------- Movie rows / cards list ---------- */
-[data-theme='light'] .movie-row {
-  background: #fff;
-  border-color: rgba(43, 31, 21, 0.12);
-}
-[data-theme='light'] .movie-row__title,
-[data-theme='light'] .movie-card__title {
-  color: #241a10;
-}
-[data-theme='light'] .movie-row__meta,
-[data-theme='light'] .movie-card__meta,
-[data-theme='light'] .movie-card__desc {
-  color: #4a3a28;
-}
-
-/* ---------- Genre text → CAM (giống dark mode) ---------- */
-[data-theme='light'] .detail-info__sub,
-[data-theme='light'] .detail-info__sub span,
-[data-theme='light'] .detail-hero--full .detail-info__sub,
-[data-theme='light'] .movie-card__meta span:first-child,
-[data-theme='light'] .movie-card__genre,
-[data-theme='light'] .movie-card__meta,
-[data-theme='light'] .movie-row__meta {
-  color: #c24a00;
-}
-[data-theme='light'] .detail-info__sub,
-[data-theme='light'] .movie-card__meta,
-[data-theme='light'] .movie-row__meta {
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-/* ---------- Movie titles (card/list) — gradient cam nổi ---------- */
+[data-theme='light'] .movie-card__title,
 [data-theme='light'] .movie-card__title a,
-[data-theme='light'] .movie-row__title a,
-[data-theme='light'] .movie-row__title {
-  color: transparent;
-  background: linear-gradient(135deg, #ff8a3d 0%, #e8620c 55%, #a33a00 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+[data-theme='light'] .movie-row__title,
+[data-theme='light'] .movie-row__title a {
+  color: var(--text-primary);
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  transition: color var(--duration-fast) var(--ease-out);
 }
-[data-theme='light'] .movie-card__genre,
+
+[data-theme='light'] .movie-card__title a:hover,
+[data-theme='light'] .movie-row__title a:hover {
+  color: var(--accent);
+}
+
 [data-theme='light'] .movie-card__meta,
 [data-theme='light'] .movie-row__meta {
-  color: #c24a00;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+[data-theme='light'] .movie-card__meta span:first-child {
+  color: var(--accent-strong);
   font-weight: 600;
 }
+
+[data-theme='light'] .movie-card__desc {
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] .movie-row {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: 0 4px 16px -8px rgba(43, 28, 14, 0.10);
+}
+
+[data-theme='light'] .movie-row:hover {
+  background: var(--surface-2);
+  border-color: var(--border-accent);
+  box-shadow: var(--shadow-soft);
+}
+
 [data-theme='light'] .movie-row__showtimes .showtime-chip,
 [data-theme='light'] .movie-row__times .showtime-chip {
-  background: #fbf5ea;
-  border-color: rgba(232, 98, 12, 0.25);
-  color: #b35000;
+  background: #fcf4e8;
+  border-color: rgba(217, 85, 6, 0.28);
+  color: var(--accent-soft);
 }
 
-/* ---------- Forms global ---------- */
-[data-theme='light'] .field input,
-[data-theme='light'] .field textarea,
-[data-theme='light'] .field select {
-  background: #fff;
-  border-color: rgba(43, 31, 21, 0.18);
-  color: #241a10;
-}
-[data-theme='light'] .field input::placeholder,
-[data-theme='light'] .field textarea::placeholder {
-  color: #8a7660;
-}
-[data-theme='light'] .field label {
-  color: #4a3a28;
-}
-[data-theme='light'] .alert {
-  color: #241a10;
-}
-[data-theme='light'] .alert--success {
-  background: rgba(46, 158, 91, 0.12);
-  border-color: rgba(46, 158, 91, 0.3);
-}
-[data-theme='light'] .alert--error {
-  background: rgba(216, 67, 63, 0.12);
-  border-color: rgba(216, 67, 63, 0.3);
+[data-theme='light'] .movie-row__showtimes .showtime-chip:hover,
+[data-theme='light'] .movie-row__times .showtime-chip:hover {
+  background: var(--grad-gold);
+  border-color: transparent;
+  color: #fff;
 }
 
-/* ---------- Cards global ---------- */
+/* ---------- Seat Selection (BookingPage) ---------- */
+[data-theme='light'] .screen-stage__arc {
+  border-color: var(--accent);
+  opacity: 0.55;
+}
+
+[data-theme='light'] .screen-stage__label {
+  color: var(--text-muted);
+}
+
+[data-theme='light'] .seat {
+  background: #ffffff;
+  border: 1.5px solid rgba(38, 25, 14, 0.24);
+  box-shadow: 0 2px 5px rgba(38, 25, 14, 0.06);
+}
+
+[data-theme='light'] .seat:hover:not(.is-booked):not(.is-selected) {
+  border-color: var(--accent);
+  background: var(--accent-faint);
+  color: var(--accent-strong);
+}
+
+[data-theme='light'] .seat.is-vip:not(.is-booked):not(.is-selected) {
+  border-color: rgba(217, 85, 6, 0.6);
+  background: rgba(217, 85, 6, 0.11);
+}
+
+[data-theme='light'] .seat.is-selected {
+  background: var(--grad-seat);
+  border-color: var(--accent-soft);
+  color: #fff;
+}
+
+[data-theme='light'] .seat.is-booked {
+  background: #e3dac9;
+  border-color: rgba(38, 25, 14, 0.14);
+  box-shadow: none;
+}
+
+[data-theme='light'] .seat.is-booked::after {
+  background: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 3px,
+    rgba(38, 25, 14, 0.09) 3px,
+    rgba(38, 25, 14, 0.09) 6px
+  );
+}
+
+[data-theme='light'] .legend-dot i.seat-sample {
+  background: #ffffff;
+  border: 1.5px solid rgba(38, 25, 14, 0.26);
+}
+
+[data-theme='light'] .legend-dot i.vip-sample {
+  background: rgba(217, 85, 6, 0.12);
+  border: 1.5px solid rgba(217, 85, 6, 0.6);
+}
+
+[data-theme='light'] .legend-dot i.booked-sample {
+  background: #e3dac9;
+  border: 1px solid rgba(38, 25, 14, 0.16);
+}
+
+/* ---------- Cards, Forms, Skeletons & Alerts ---------- */
 [data-theme='light'] .card {
-  background: #fff;
-  border-color: rgba(43, 31, 21, 0.12);
-  box-shadow: 0 10px 30px -14px rgba(43, 31, 21, 0.15);
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-soft);
 }
+
 [data-theme='light'] .card h1,
 [data-theme='light'] .card h2,
 [data-theme='light'] .card h3,
 [data-theme='light'] .card h4 {
-  color: #241a10;
+  color: var(--text-primary);
 }
+
 [data-theme='light'] .card p,
 [data-theme='light'] .card li {
-  color: #4a3a28;
+  color: var(--text-secondary);
 }
 
-/* ---------- Admin panel ---------- */
-[data-theme='light'] .admin-sidebar {
-  background: #fff;
-}
-[data-theme='light'] .admin-table th {
-  background: #f6efdf;
-  color: #4a3a28;
-}
-[data-theme='light'] .admin-table td {
-  color: #3d2e1e;
-  border-color: rgba(43, 31, 21, 0.1);
+[data-theme='light'] .field input,
+[data-theme='light'] .field textarea,
+[data-theme='light'] .field select {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 
-/* ---------- Footer ---------- */
-[data-theme='light'] footer {
-  color: #4a3a28;
-}
-[data-theme='light'] footer h4 {
-  color: #241a10;
-}
-[data-theme='light'] footer a:hover {
-  color: #e8620c;
+[data-theme='light'] .field input::placeholder,
+[data-theme='light'] .field textarea::placeholder {
+  color: var(--text-faint);
 }
 
-/* ---------- Navbar stays orange in light (brand) ---------- */
-[data-theme='light'] .nav {
-  background: linear-gradient(90deg, #c45500 0%, #ff8a3d 48%, #e8620c 100%);
+[data-theme='light'] .field label {
+  color: var(--text-secondary);
 }
-[data-theme='light'] .nav__logo,
-[data-theme='light'] .nav__logo-dot,
-[data-theme='light'] .nav__link,
-[data-theme='light'] .nav__burger,
-[data-theme='light'] .nav .btn--ghost {
-  color: #fff;
+
+[data-theme='light'] .skeleton {
+  background: var(--surface-3);
+}
+
+[data-theme='light'] .skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+}
+
+[data-theme='light'] .alert--success {
+  background: rgba(31, 138, 76, 0.10);
+  border-color: rgba(31, 138, 76, 0.34);
+  color: #145c32;
+}
+
+[data-theme='light'] .alert--error {
+  background: rgba(201, 55, 50, 0.10);
+  border-color: rgba(201, 55, 50, 0.34);
+  color: #8f1d19;
+}
+
+[data-theme='light'] .alert--info {
+  background: rgba(217, 85, 6, 0.10);
+  border-color: rgba(217, 85, 6, 0.34);
+  color: #9e3900;
 }
 
 /* ---------- Badges ---------- */
 [data-theme='light'] .badge:not(.badge--gold):not(.badge--green):not(.badge--red) {
-  background: #fff;
-  border-color: rgba(43, 31, 21, 0.18);
-  color: #3d2e1e;
+  background: rgba(255, 255, 255, 0.95);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* ---------- Ticket & Payment & Ad Popup ---------- */
+[data-theme='light'] .ticket {
+  box-shadow: 0 30px 70px -30px rgba(43, 28, 14, 0.24);
+}
+
+[data-theme='light'] .ticket__qr,
+[data-theme='light'] .payment-card__qr {
+  border: 1px solid var(--border);
+}
+
+[data-theme='light'] .ad-popup {
+  background: rgba(28, 19, 12, 0.45);
+}
+
+[data-theme='light'] .ad-popup__card {
+  box-shadow: 0 40px 90px -30px rgba(28, 19, 12, 0.35);
+}
+
+/* ---------- Admin Panel ---------- */
+[data-theme='light'] .admin-sidebar {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+[data-theme='light'] .admin-sidebar a {
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] .admin-sidebar a:hover {
+  color: var(--text-primary);
+  background: var(--accent-faint);
+}
+
+[data-theme='light'] .admin-sidebar a.is-active {
+  color: var(--accent);
+  background: var(--accent-faint);
+}
+
+[data-theme='light'] .admin-table th {
+  background: #f5ede0;
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] .admin-table td {
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+[data-theme='light'] .admin-table tr:hover td {
+  background: rgba(217, 85, 6, 0.04);
+}
+
+/* ---------- Footer ---------- */
+[data-theme='light'] footer {
+  color: var(--text-secondary);
+}
+
+[data-theme='light'] footer h4 {
+  color: var(--text-primary);
+}
+
+[data-theme='light'] footer a:hover {
+  color: var(--accent);
 }

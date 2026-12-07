@@ -10,7 +10,7 @@ export function CinemasPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    cinemaService.list().then(setCinemas).finally(() => setLoading(false))
+    cinemaService.list().then(setCinemas).catch(() => setCinemas([])).finally(() => setLoading(false))
   }, [])
 
   return (
@@ -53,7 +53,7 @@ export function CinemasPage() {
                       </div>
                     </div>
                     <p style={{ color: 'var(--text-secondary)', marginTop: 'var(--space-4)', maxWidth: '70ch' }}>{c.description}</p>
-                    <Link to="/movies" className="btn btn--surface" style={{ marginTop: 'var(--space-5)' }}>
+                    <Link to={`/movies?cinema=${c.id}`} className="btn btn--surface" style={{ marginTop: 'var(--space-5)' }}>
                       Xem lịch chiếu <IconArrowRight size={18} className="btn__arrow" />
                     </Link>
                   </article>

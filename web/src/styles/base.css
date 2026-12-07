@@ -74,6 +74,11 @@ h1, h2, h3, h4 {
   font-weight: 500;
   line-height: 1.12;
   letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 h1 { font-size: var(--text-4xl); }
@@ -83,7 +88,7 @@ h4 { font-size: var(--text-xl); }
 
 ::selection {
   background: var(--accent);
-  color: var(--bg-deep);
+  color: #fff;
 }
 
 :focus-visible {
@@ -205,7 +210,7 @@ h4 { font-size: var(--text-xl); }
 }
 .btn--ghost:hover {
   border-color: var(--accent);
-  color: var(--accent-soft);
+  color: var(--accent-strong);
   transform: translateY(-2px);
 }
 
