@@ -18,47 +18,104 @@ const TMDB_GENRES: Record<number, string> = {
   53: 'Giật gân', 10752: 'Chiến tranh', 37: 'Miền Tây', 99: 'Tài liệu', 10770: 'TV Movie',
 }
 
-async function syncTmdIfEmpty() {
-  const { count } = await supabaseAdmin.from('movies').select('*', { count: 'exact', head: true })
-  if ((count ?? 0) > 0 || !env.TMDB_API_KEY) return
-  for (const path of ['/movie/now_playing?language=vi-VN&region=VN&page=1', '/movie/upcoming?language=vi-VN&region=VN&page=1']) {
+let lastTmdbSyncAt = 0
+let tmdbSyncInflight: Promise<void> | null = null
+const TMDB_SYNC_TTL_MS = 30 * 60 * 1000 // 30 phút
+
+async function syncTmdbLatest(force = false): Promise<void> {
+  if (!env.TMDB_API_KEY) return
+  const now = Date.now()
+  if (!force && now - lastTmdbSyncAt < TMDB_SYNC_TTL_MS) return
+  if (tmdbSyncInflight) return tmdbSyncInflight
+
+  tmdbSyncInflight = (async () => {
     try {
-      const r = await fetch(`https://api.themoviedb.org/3${path}&api_key=${env.TMDB_API_KEY}`)
-      if (!r.ok) continue
-      const j = (await r.json()) as { results?: Array<{
-        id: number; title: string; original_title: string; overview: string; release_date: string;
-        poster_path: string | null; backdrop_path: string | null; vote_average: number; vote_count: number; genre_ids?: number[]; runtime?: number;
-      }> }
-      for (const m of j.results ?? []) {
-        await supabaseAdmin.from('movies').upsert(
-          {
-            tmdb_id: m.id,
-            title: m.title || m.original_title,
-            original_title: m.original_title,
-            overview: m.overview?.trim() || null,
-            duration_minutes: m.runtime ?? null,
-            genre: (m.genre_ids ?? []).slice(0, 3).map((g) => TMDB_GENRES[g] ?? `#${g}`),
-            release_date: m.release_date || null,
-            poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : null,
-            backdrop_url: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : null,
-            rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
-            vote_count: m.vote_count ?? 0,
-            status: m.release_date && m.release_date <= new Date().toISOString().slice(0, 10) ? 'NOW_SHOWING' : 'COMING_SOON',
-          },
-          { onConflict: 'tmdb_id' },
-        )
+      const today = new Date().toISOString().slice(0, 10)
+      const activeTmdbIds = new Set<number>()
+      const endpoints: Array<{ path: string; defaultStatus: 'NOW_SHOWING' | 'COMING_SOON' }> = [
+        { path: '/movie/now_playing?language=vi-VN&region=VN&page=1', defaultStatus: 'NOW_SHOWING' },
+        { path: '/movie/upcoming?language=vi-VN&region=VN&page=1', defaultStatus: 'COMING_SOON' },
+      ]
+
+      for (const { path, defaultStatus } of endpoints) {
+        try {
+          const r = await fetch(`https://api.themoviedb.org/3${path}&api_key=${env.TMDB_API_KEY}`)
+          if (!r.ok) continue
+          const j = (await r.json()) as {
+            results?: Array<{
+              id: number
+              title: string
+              original_title: string
+              overview: string
+              release_date: string
+              poster_path: string | null
+              backdrop_path: string | null
+              vote_average: number
+              vote_count: number
+              genre_ids?: number[]
+              runtime?: number
+            }>
+          }
+          for (const m of j.results ?? []) {
+            activeTmdbIds.add(m.id)
+            const status =
+              defaultStatus === 'NOW_SHOWING'
+                ? 'NOW_SHOWING'
+                : m.release_date && m.release_date <= today
+                  ? 'NOW_SHOWING'
+                  : 'COMING_SOON'
+            await supabaseAdmin.from('movies').upsert(
+              {
+                tmdb_id: m.id,
+                title: m.title || m.original_title,
+                original_title: m.original_title,
+                overview: m.overview?.trim() || null,
+                duration_minutes: m.runtime ?? null,
+                genre: (m.genre_ids ?? []).slice(0, 3).map((g) => TMDB_GENRES[g] ?? `#${g}`),
+                release_date: m.release_date || null,
+                poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : null,
+                backdrop_url: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : null,
+                rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
+                vote_count: m.vote_count ?? 0,
+                status,
+              },
+              { onConflict: 'tmdb_id' },
+            )
+          }
+        } catch {
+          /* giữ nguyên nếu lỗi mạng */
+        }
       }
-    } catch {
-      /* giữ nguyên nếu lỗi mạng */
+
+      // Đánh dấu các phim TMDB cũ không còn trong danh sách mới là ENDED
+      if (activeTmdbIds.size > 0) {
+        const { data: existingMovies } = await supabaseAdmin
+          .from('movies')
+          .select('id, tmdb_id, status')
+          .not('tmdb_id', 'is', null)
+          .neq('status', 'ENDED')
+        const staleIds = (existingMovies ?? [])
+          .filter((m: { tmdb_id: number | null }) => m.tmdb_id !== null && !activeTmdbIds.has(m.tmdb_id))
+          .map((m: { id: string }) => m.id)
+        if (staleIds.length > 0) {
+          await supabaseAdmin.from('movies').update({ status: 'ENDED' }).in('id', staleIds)
+        }
+      }
+
+      lastTmdbSyncAt = Date.now()
+    } finally {
+      tmdbSyncInflight = null
     }
-  }
+  })()
+
+  return tmdbSyncInflight
 }
 
 /* ---------------- Movies ---------------- */
 catalogRouter.get('/movies', async (req: Request, res, next) => {
   try {
-    // Sync TMDB nếu bảng rỗng (non-blocking, không làm chậm response)
-    void syncTmdIfEmpty()
+    // Đồng bộ phim mới nhất từ TMDB (có cache 30 phút, hoặc ép refresh với ?refresh=1)
+    await syncTmdbLatest(req.query.refresh === '1')
     const status = req.query.status as string | undefined
     let query = supabaseAdmin.from('movies').select('*').order('release_date', { ascending: false })
     if (status && ['NOW_SHOWING', 'COMING_SOON', 'ENDED'].includes(status)) {
@@ -255,7 +312,8 @@ catalogRouter.get('/rooms/:id', async (req: Request, res, next) => {
 })
 
 /* ---------------- Showtime detail + seats ---------------- */
-const SYN_RE = /^syn-([0-9a-f-]{36})-([0-9a-f-]{36}|tmdb-\d+)-(\d{4}-\d{2}-\d{2})-(\d{2}:\d{2})$/i
+const SYN_RE = /^syn-([0-9a-f-]{36}|[a-z0-9_-]+)-([0-9a-f-]{36}|tmdb-\d+)-(\d{4}-\d{2}-\d{2})-(\d{2}:\d{2})$/i
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function ensureTmdbMovieInDb(tmdbId: number): Promise<{ id: string; duration_minutes?: number | null } | null> {
   const { data: existing } = await supabaseAdmin
@@ -307,11 +365,52 @@ async function ensureTmdbMovieInDb(tmdbId: number): Promise<{ id: string; durati
   return upserted as { id: string; duration_minutes?: number | null }
 }
 
+async function ensureSeatsForRoom(roomId: string) {
+  const rowLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']
+  const seatsPayload: Array<{ room_id: string; row_label: string; seat_number: number; seat_type: 'STANDARD' | 'VIP' }> = []
+  for (const rowLabel of rowLabels) {
+    const seatType = rowLabel === 'F' || rowLabel === 'G' || rowLabel === 'H' ? 'VIP' : 'STANDARD'
+    for (let num = 1; num <= 13; num++) {
+      seatsPayload.push({ room_id: roomId, row_label: rowLabel, seat_number: num, seat_type: seatType })
+    }
+  }
+  const { data: inserted } = await supabaseAdmin.from('seats').insert(seatsPayload).select('*')
+  return inserted ?? []
+}
+
+async function ensureRoomForCinema(cinemaId: string): Promise<string | null> {
+  const { data: room } = await supabaseAdmin
+    .from('rooms')
+    .select('id')
+    .eq('cinema_id', cinemaId)
+    .order('created_at')
+    .limit(1)
+    .maybeSingle()
+  if (room?.id) return room.id
+
+  const { data: createdRoom, error: roomErr } = await supabaseAdmin
+    .from('rooms')
+    .insert({ cinema_id: cinemaId, name: 'Phòng 1', rows: 9, cols: 13 })
+    .select('id')
+    .single()
+  if (roomErr || !createdRoom?.id) return null
+
+  await ensureSeatsForRoom(createdRoom.id)
+  return createdRoom.id
+}
+
 async function resolveSyntheticShowtime(rawId: string) {
   const m = SYN_RE.exec(rawId)
   if (!m) return null
-  const [, cinemaId, rawMovieId, date, hhmm] = m
+  const [, rawCinemaId, rawMovieId, date, hhmm] = m
   const startIso = `${date}T${hhmm}:00`
+
+  let cinemaId = rawCinemaId
+  if (!UUID_RE.test(cinemaId)) {
+    const { data: firstCinema } = await supabaseAdmin.from('cinemas').select('id').order('name').limit(1).maybeSingle()
+    if (!firstCinema?.id) return null
+    cinemaId = firstCinema.id
+  }
 
   const movie = rawMovieId.startsWith('tmdb-')
     ? await ensureTmdbMovieInDb(Number(rawMovieId.slice(5)))
@@ -332,14 +431,8 @@ async function resolveSyntheticShowtime(rawId: string) {
     .maybeSingle()
   if (existing) return existing
 
-  const { data: room } = await supabaseAdmin
-    .from('rooms')
-    .select('id')
-    .eq('cinema_id', cinemaId)
-    .order('created_at')
-    .limit(1)
-    .maybeSingle()
-  if (!room?.id) return null
+  const roomId = await ensureRoomForCinema(cinemaId)
+  if (!roomId) return null
 
   const durationMs = ((movie as { duration_minutes?: number | null }).duration_minutes ?? 120) * 60_000
   const endIso = new Date(new Date(startIso).getTime() + durationMs).toISOString()
@@ -349,7 +442,7 @@ async function resolveSyntheticShowtime(rawId: string) {
     .insert({
       movie_id: movie.id,
       cinema_id: cinemaId,
-      room_id: room.id,
+      room_id: roomId,
       date,
       start_time: startIso,
       end_time: endIso,
@@ -389,9 +482,12 @@ catalogRouter.get('/showtimes/:id/seats', async (req: Request, res, next) => {
     if (stErr || !st) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
 
     // Ghế trong phòng
-    const { data: seats, error: seatErr } = await supabaseAdmin
+    let { data: seats, error: seatErr } = await supabaseAdmin
       .from('seats').select('*').eq('room_id', st.room_id).order('row_label').order('seat_number')
     if (seatErr) throw seatErr
+    if (!seats || seats.length === 0) {
+      seats = await ensureSeatsForRoom(st.room_id)
+    }
 
     // Ghế đã được đặt: booking PAID, hoặc PENDING mà chưa hết hạn giữ ghế
     const { data: bookingRows, error: bkErr } = await supabaseAdmin

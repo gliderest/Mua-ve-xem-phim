@@ -394,13 +394,13 @@ export const showtimeService = {
    ============================================================ */
 export const seatService = {
   async seatsFor(showtimeId: string, _roomId?: string): Promise<Seat[]> {
-    const rows = await http<RowSeat[]>(`/showtimes/${showtimeId}/seats`)
+    const rows = await http<Array<RowSeat & { rowLabel?: string; seatNumber?: number; seatType?: string }>>(`/showtimes/${showtimeId}/seats`)
     return (rows ?? []).map((r) => ({
       id: r.id,
       roomId: '',
-      rowLabel: r.row_label,
-      seatNumber: r.seat_number,
-      seatType: r.seat_type === 'VIP' ? 'VIP' : 'STANDARD',
+      rowLabel: r.rowLabel ?? r.row_label,
+      seatNumber: r.seatNumber ?? r.seat_number,
+      seatType: (r.seatType ?? r.seat_type) === 'VIP' ? 'VIP' : 'STANDARD',
       status: (r.status as Seat['status']) ?? 'AVAILABLE',
     }))
   },
@@ -419,12 +419,20 @@ const mapBooking = (b: RowBooking): Booking => ({
   status: b.status as Booking['status'],
   expiresAt: b.expires_at,
   createdAt: b.created_at,
-  seats: (b.seats ?? []).map((row) => ({
-    id: row.seat.id, roomId: '', rowLabel: row.seat.row_label,
-    seatNumber: row.seat.seat_number,
-    seatType: row.seat.seat_type === 'VIP' ? 'VIP' : 'STANDARD',
-    status: 'SELECTED' as const,
-  })),
+  seats: (b.seats ?? []).map((row) => {
+    if (typeof row === 'string') {
+      return { id: row, roomId: '', rowLabel: '', seatNumber: 0, seatType: 'STANDARD' as const, status: 'SELECTED' as const }
+    }
+    const s = row?.seat
+    return {
+      id: s?.id ?? '',
+      roomId: '',
+      rowLabel: s?.row_label ?? '',
+      seatNumber: s?.seat_number ?? 0,
+      seatType: s?.seat_type === 'VIP' ? 'VIP' : 'STANDARD',
+      status: 'SELECTED' as const,
+    }
+  }),
 })
 
 export const bookingService = {

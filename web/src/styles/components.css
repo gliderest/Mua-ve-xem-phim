@@ -1213,9 +1213,7 @@
 }
 /* ---------------- Page hero (dark) - tab Phim ---------------- */
 .page-hero--dark {
-  background:
-    radial-gradient(ellipse 60% 90% at 50% -20%, rgba(232, 98, 12, 0.22), transparent 60%),
-    linear-gradient(180deg, #241709 0%, #3a200e 100%);
+  background: #0a0a0a;
   color: #fff;
 }
 .page-hero--dark .section-title {
@@ -1878,19 +1876,8 @@
   transform: scale(0.94);
 }
 
-/* ---------- MovieDetail: feather + breadcrumb polish ---------- */
-.detail-hero--full::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: clamp(96px, 13vw, 180px);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--feather-dark) 100%);
-  pointer-events: none;
-  z-index: 1;
-}
-.detail-crumb {
+/* ---------- Feather: Home hero + header Phim ---------- */
+.page-hero--dark {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1921,38 +1908,6 @@
 }
 .detail-trailer {
   border-color: var(--border-accent);
-}
-
-/* ---------- Feather: Home hero + header Phim ---------- */
-.hero::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: clamp(72px, 9vw, 140px);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--feather-dark) 100%);
-  pointer-events: none;
-  z-index: 3;
-}
-.page-hero--dark {
-  position: relative;
-  overflow: hidden;
-}
-.page-hero--dark > .container {
-  position: relative;
-  z-index: 2;
-}
-.page-hero--dark::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: clamp(56px, 7vw, 110px);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--feather-dark) 100%);
-  pointer-events: none;
-  z-index: 1;
 }
 
 /* (Navbar & Hero light overrides moved to light.css) */

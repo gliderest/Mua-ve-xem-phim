@@ -130,7 +130,7 @@
 }
 
 [data-theme='light'] .hero::after {
-  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
+  display: none;
 }
 
 /* ---------- Editorial Light Sections (CinemaStrip, About, Contact) ---------- */
@@ -189,14 +189,12 @@
 
 /* ---------- Movies Page Hero (warm sand editorial header) ---------- */
 [data-theme='light'] .page-hero--dark {
-  background:
-    radial-gradient(ellipse 65% 95% at 50% -15%, rgba(217, 85, 6, 0.12), transparent 60%),
-    linear-gradient(180deg, #f8f0e3 0%, #efe4d1 100%);
+  background: #ffeedd;
   color: var(--text-primary);
 }
 
 [data-theme='light'] .page-hero--dark::after {
-  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
+  display: none;
 }
 
 [data-theme='light'] .page-hero--dark .section-title,
@@ -323,7 +321,7 @@
 }
 
 [data-theme='light'] .detail-hero--full::after {
-  background: linear-gradient(180deg, rgba(251, 248, 243, 0) 0%, var(--bg-primary) 100%);
+  display: none;
 }
 
 [data-theme='light'] .detail-hero--full .detail-crumb,
