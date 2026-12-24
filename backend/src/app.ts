@@ -50,8 +50,8 @@ app.use(healthRouter)
 app.use('/api/auth', authRouter)
 app.use('/api', catalogRouter) // /movies, /cinemas, /rooms, /showtimes, ...
 app.use('/api/tmdb', tmdbRouter) // proxy TMDB (trailer) — phải đặt TRƯỚC bookingRouter vì router đó có global requireAuth
-app.use('/api', bookingRouter) // /bookings, /bookings/:id/mock-pay
 app.use('/api', contactRouter) // /contact
+app.use('/api', bookingRouter) // /bookings, /bookings/:id/mock-pay
 app.use('/api', sepayWebhookRouter) // /api/webhooks/sepay
 app.use('/api/admin', adminRouter)
 

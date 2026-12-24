@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "CINEGA",
+    "slug": "cinega",
+    "version": "0.1.0",
+    "scheme": "cinega",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#101014",
+    "android": {
+      "package": "com.cinega.mobile"
+    },
+    "ios": {
+      "bundleIdentifier": "com.cinega.mobile"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
+    "platforms": [
+      "ios",
+      "android"
+    ]
+  }
+}

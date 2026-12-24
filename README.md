@@ -44,3 +44,7 @@ npm run dev:web        # http://localhost:5173
 
 ## Biến môi trường
 Copy `.env.example` → `.env` và điền giá trị thực. Xem `web/.env.example`, `backend/.env.example`.
+
+## CINEGA mobile
+
+Ứng dụng Expo Router chạy trên Android và iOS. Các tab Trang chủ, Phim, Liên hệ và Tài khoản dùng chung REST API Express với web. Xem [hướng dẫn chạy Expo Go và chuẩn bị EAS](./mobile/README.md).

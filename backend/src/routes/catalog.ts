@@ -122,19 +122,9 @@ catalogRouter.get('/movies', async (req: Request, res, next) => {
       query = query.eq('status', status)
     }
     const { data, error } = await query
-    if (error) {
-      // Log lỗi Supabase chi tiết để debug
-      console.error('[catalog] Supabase error fetching movies:', error)
-      // Trả về mảng rỗng thay vì 500 để frontend không bị crash
-      ok(res, [])
-      return
-    }
+    if (error) throw error
     ok(res, data ?? [])
-  } catch (e) {
-    console.error('[catalog] Unexpected error fetching movies:', e)
-    // Trả về mảng rỗng thay vì 500
-    ok(res, [])
-  }
+  } catch (e) { next(e) }
 })
 
 catalogRouter.get('/movies/:id', async (req: Request, res, next) => {
@@ -165,14 +155,16 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
     const resolvedMovieId = (movieRes.data as { id?: string } | null)?.id ?? movieId
     const status = (movieRes.data as { status?: string } | null)?.status
 
-    const real = !resolvedMovieId.startsWith('tmdb-')
-      ? (await supabaseAdmin
+    const realShowtimes = !resolvedMovieId.startsWith('tmdb-')
+      ? await supabaseAdmin
           .from('showtimes')
           .select('*, cinema:cinemas(name, district), room:rooms(name)')
           .eq('movie_id', resolvedMovieId)
           .gte('start_time', new Date().toISOString())
-          .order('start_time', { ascending: true })).data ?? []
-      : []
+          .order('start_time', { ascending: true })
+      : null
+    if (realShowtimes?.error) throw realShowtimes.error
+    const real = realShowtimes?.data ?? []
 
     if (status === 'ENDED') {
       ok(res, real)
@@ -529,11 +521,12 @@ const commentSchema = z.object({
   content: z.string().min(4, 'Nội dung quá ngắn.'),
   rating: z.number().min(1).max(5),
 })
+const publicCommentFields = 'id, movie_id, name, content, rating, created_at'
 
 catalogRouter.get('/movies/:id/comments', async (req: Request, res, next) => {
   try {
     const { data, error } = await supabaseAdmin
-      .from('comments').select('*').eq('movie_id', req.params.id).order('created_at', { ascending: false })
+      .from('comments').select(publicCommentFields).eq('movie_id', req.params.id).order('created_at', { ascending: false })
     if (error) throw error
     ok(res, data ?? [])
   } catch (e) { next(e) }
@@ -550,7 +543,7 @@ catalogRouter.post('/movies/:id/comments', validate(commentSchema), async (req: 
       email: payload.email,
       content: payload.content,
       rating: payload.rating,
-    }).select().single()
+    }).select(publicCommentFields).single()
     if (error) throw error
     ok(res, data, 201)
   } catch (e) { next(e) }

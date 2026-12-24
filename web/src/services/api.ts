@@ -74,17 +74,20 @@ export const authService = {
     return res.user
   },
   async register(username: string, email: string, password: string, fullName?: string): Promise<User> {
-    const res = await http<{ user: User; accessToken: string | null }>('/auth/register', {
+    const res = await http<{ user: User | null; accessToken: string | null; message?: string }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ username, email, password, fullName: fullName ?? username }),
     })
-    if (res.accessToken) setToken(res.accessToken)
+    if (!res.accessToken || !res.user) {
+      return fail(res.message ?? 'Vui lòng xác nhận email rồi đăng nhập.', 'EMAIL_CONFIRMATION_REQUIRED')
+    }
+    setToken(res.accessToken)
     return res.user
   },
   async me(): Promise<User | null> {
     if (!accessToken) return null
     try {
-      return await http<User>('/auth/me')
+      return (await http<{ user: User }>('/auth/me')).user
     } catch {
       return null
     }
