@@ -1,3 +1,4 @@
+import { cinemaTime, scheduleDays, scheduleLabel } from '@/lib/time'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { movieService, cinemaService, fillShowtimeSlots } from '@/services/api'
@@ -10,12 +11,17 @@ import { CommentSection } from '@/components/common/CommentSection'
 
 export function MovieDetailPage() {
   const { id } = useParams<{ id: string }>()
+  return id ? <MovieDetail key={id} id={id} /> : null
+}
+
+function MovieDetail({ id }: { id: string }) {
   const [movie, setMovie] = useState<Awaited<ReturnType<typeof movieService.byId>> | null>(null)
+  const [scheduleError, setScheduleError] = useState(false)
   const [showtimes, setShowtimes] = useState<Showtime[]>([])
   const [cinemas, setCinemas] = useState<Record<string, Cinema>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10))
+  const [selectedDate, setSelectedDate] = useState(() => scheduleDays()[0])
   const [video, setVideo] = useState<{ youtubeKey: string; type: string } | null>(null)
 
   // Lấy trailer YouTube từ TMDB khi có tmdbId
@@ -32,19 +38,14 @@ export function MovieDetailPage() {
   }, [movie?.tmdbId])
 
   useEffect(() => {
-    if (!id) return
     let alive = true
-    setLoading(true)
     Promise.all([
-      movieService.byId(id).catch(async (err) => {
-        if (id.startsWith('tmdb-') && tmdbService.enabled) {
-          const tmdbId = Number(id.replace('tmdb-', ''))
-          if (!Number.isNaN(tmdbId)) return tmdbService.movieById(tmdbId)
-        }
-        throw err
+      movieService.byId(id),
+      movieService.showtimes(id).catch(() => {
+        if (alive) setScheduleError(true)
+        return []
       }),
-      movieService.showtimes(id).catch(() => []),
-      cinemaService.list().catch(() => []),
+      cinemaService.list(),
     ])
       .then(([m, st, cs]) => {
         if (!alive) return
@@ -63,11 +64,7 @@ export function MovieDetailPage() {
 
   const dates = useMemo(() => {
     const set = new Set<string>(showtimes.map((s) => s.date))
-    for (let i = 0; i < 7; i++) {
-      const d = new Date()
-      d.setDate(d.getDate() + i)
-      set.add(d.toISOString().slice(0, 10))
-    }
+    scheduleDays().forEach(day => set.add(day))
     return Array.from(set).sort()
   }, [showtimes])
 
@@ -111,15 +108,11 @@ export function MovieDetailPage() {
     )
   }
 
+  const [today, tomorrow] = scheduleDays()
   const dateLabel = (date: string) => {
-    const d = new Date(date + 'T00:00:00')
-    const today = new Date()
-    const tomorrow = new Date(today)
-    tomorrow.setDate(today.getDate() + 1)
-    const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-    if (same(d, today)) return 'Hôm nay'
-    if (same(d, tomorrow)) return 'Ngày mai'
-    return d.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' })
+    if (date === today) return 'Hôm nay'
+    if (date === tomorrow) return 'Ngày mai'
+    return scheduleLabel(date)
   }
 
   return (
@@ -191,7 +184,7 @@ export function MovieDetailPage() {
               </div>
               <div className="detail-info__meta-item">
                 <dt>Khởi chiếu</dt>
-                <dd>{new Date(movie.releaseDate + 'T00:00:00').toLocaleDateString('vi-VN')}</dd>
+                <dd>{movie.releaseDate?.split('-').reverse().join('/') || 'Chưa cập nhật'}</dd>
               </div>
               {movie.rating > 0 && (
                 <div className="detail-info__meta-item">
@@ -221,6 +214,7 @@ export function MovieDetailPage() {
         </div>
       </section>
 
+      {scheduleError && <div className="alert alert--info">Không tải được lịch đã lưu. Đang dùng giờ mẫu.</div>}
       <SectionShowtimes
         groupedByCinema={groupedByCinema}
         dates={dates}
@@ -233,6 +227,8 @@ export function MovieDetailPage() {
       <CommentSection movieId={movie.id} />
     </>
   )
+}
+
 interface ShowtimesProps {
   groupedByCinema: Map<string, Showtime[]>
   dates: string[]
@@ -288,13 +284,11 @@ function SectionShowtimes({ groupedByCinema, dates, cinemas, selectedDate, onDat
                   </div>
                   <div className="showtime-chip-list">
                     {list
-                      .slice()
-                      .sort((a, b) => a.startTime.localeCompare(b.startTime))
                       .map((st) => {
-                        const time = new Date(st.startTime)
+                        const time = cinemaTime(st.startTime)
                         return (
                           <Link key={st.id} to={`/booking/${st.id}`} className="showtime-chip">
-                            {time.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                            {time}{st.synthetic && <small>Demo</small>}
                             <small>{formatVND(st.priceStandard)}</small>
                           </Link>
                         )
@@ -308,5 +302,4 @@ function SectionShowtimes({ groupedByCinema, dates, cinemas, selectedDate, onDat
       </div>
     </section>
   )
-}
 }

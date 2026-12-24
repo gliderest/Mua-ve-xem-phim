@@ -1,28 +1,14 @@
-import type { CommentInput, MobileComment, MobileMovie, MobileShowtime, MobileUser, MovieStatus } from '../types'
+import type { CommentInput, MobileComment, MobileMovie, MobileShowtime } from '../types'
 
-type MovieRow = {
-  id: string
-  title: string
-  original_title: string | null
-  overview: string | null
-  duration_minutes: number | null
-  genre: string[] | null
-  release_date: string | null
-  poster_url: string | null
-  backdrop_url: string | null
-  rating: number | null
-  status: MovieStatus
-}
+import { movieFields, profile, type MovieRow, type SessionRow, type UserRow } from '../../web/src/lib/contract'
 
 type ShowtimeRow = {
   id: string
+  _synthetic?: boolean
   start_time: string
   cinema?: { name: string } | null
   room?: { name: string | null } | null
 }
-
-type UserRow = { id: string; email: string | null; username: string; full_name: string | null }
-type SessionRow = { user: UserRow | null; accessToken: string | null; message?: string }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -49,6 +35,7 @@ async function request<T>(path: string, body?: object, token?: string): Promise<
       signal: controller.signal,
     })
     const json = (await res.json().catch(() => null)) as { data?: T; error?: { message?: string } } | null
+    if (controller.signal.aborted) throw new Error()
     if (!res.ok) {
       const message = json?.error?.message
       throw new ApiError(typeof message === 'string' && message ? message : `Máy chủ trả lỗi (${res.status}).`, res.status)
@@ -67,44 +54,48 @@ async function request<T>(path: string, body?: object, token?: string): Promise<
 }
 
 const moviePath = (id: string) => '/movies/' + encodeURIComponent(id)
-const mapMovie = (row: MovieRow): MobileMovie => ({
-  id: row.id,
-  title: row.title,
-  originalTitle: row.original_title ?? undefined,
-  description: row.overview ?? undefined,
-  durationMinutes: row.duration_minutes ?? undefined,
-  genre: row.genre ?? [],
-  releaseDate: row.release_date ?? undefined,
-  posterUrl: row.poster_url ?? undefined,
-  backdropUrl: row.backdrop_url ?? undefined,
-  rating: row.rating ?? undefined,
-  status: row.status,
-})
+function rows<T>(data: T[]): T[] {
+  if (!Array.isArray(data)) throw new Error('Danh sách trả về không hợp lệ.')
+  return data
+}
 
-function mapUser(user: UserRow | null): MobileUser {
-  if (typeof user?.id !== 'string' || !user.id) {
-    throw new Error('Phản hồi đăng nhập thiếu hồ sơ tài khoản.')
+function comment(item: MobileComment) {
+  if (!item || typeof item.id !== 'string' || typeof item.name !== 'string' ||
+      typeof item.content !== 'string' || !Number.isInteger(item.rating) || item.rating < 1 || item.rating > 5) {
+    throw new Error('Bình luận không hợp lệ.')
   }
-  return { id: user.id, email: user.email ?? undefined, username: user.username, fullName: user.full_name ?? undefined }
+  return item
 }
 
 function mapSession({ user, accessToken, message }: SessionRow) {
   if (accessToken === null) return { user: null, accessToken, message }
   if (typeof accessToken !== 'string' || !accessToken) throw new Error('Phản hồi thiếu token đăng nhập.')
-  return { user: mapUser(user), accessToken, message }
+  return { user: profile(user), accessToken, message }
 }
 
 export const api = {
-  movies: async () => (await request<MovieRow[]>('/movies')).map(mapMovie),
-  movie: async (id: string) => mapMovie(await request<MovieRow>(moviePath(id))),
+  movies: async (): Promise<MobileMovie[]> => rows(await request<MovieRow[]>('/movies')).map(movieFields),
+  movie: async (id: string) => movieFields(await request<MovieRow>(moviePath(id))),
   async showtimes(id: string): Promise<MobileShowtime[]> {
-    const rows = await request<ShowtimeRow[]>(moviePath(id) + '/showtimes')
-    return rows.filter(row => !row.id.startsWith('syn-')).map(row => ({
-      id: row.id, startTime: row.start_time, cinema: row.cinema?.name ?? 'Rạp chiếu', room: row.room?.name ?? undefined,
-    }))
+    const slots = await request<ShowtimeRow[]>(moviePath(id) + '/showtimes')
+    return rows(slots).filter(slot => {
+      if (typeof slot?.id !== 'string') throw new Error('Suất chiếu không hợp lệ.')
+      return !slot._synthetic && !slot.id.startsWith('syn-')
+    }).map(slot => {
+      if (typeof slot.start_time !== 'string' || !Number.isFinite(Date.parse(slot.start_time))) {
+        throw new Error('Thời gian chiếu không hợp lệ.')
+      }
+      return {
+        id: slot.id,
+        startTime: slot.start_time,
+        cinema: slot.cinema?.name ?? 'Rạp chiếu',
+        room: slot.room?.name ?? undefined,
+      }
+    })
   },
-  comments: (id: string) => request<MobileComment[]>(moviePath(id) + '/comments'),
-  addComment: (id: string, input: CommentInput) => request<MobileComment>(moviePath(id) + '/comments', input),
+  comments: async (id: string) => rows(await request<MobileComment[]>(moviePath(id) + '/comments')).map(comment),
+  addComment: async (id: string, input: CommentInput) =>
+    comment(await request<MobileComment>(moviePath(id) + '/comments', input)),
   contact: ({ name, email, content }: Omit<CommentInput, 'rating'>) =>
     request<unknown>('/contact', { name, email, message: content }),
   async login(email: string, password: string) {
@@ -114,5 +105,5 @@ export const api = {
   },
   register: async (input: { username: string; fullName?: string; email: string; password: string }) =>
     mapSession(await request<SessionRow>('/auth/register', input)),
-  me: async (token: string) => mapUser((await request<{ user: UserRow }>('/auth/me', undefined, token)).user),
+  me: async (token: string) => profile((await request<{ user: UserRow }>('/auth/me', undefined, token)).user),
 }

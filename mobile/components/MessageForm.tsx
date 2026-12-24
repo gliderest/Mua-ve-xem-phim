@@ -1,3 +1,4 @@
+import { messageError } from '../../web/src/lib/contract'
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { ui } from '../theme'
@@ -21,11 +22,7 @@ export function MessageForm({ comment = false, user, onSend }: {
   async function submit() {
     if (busy) return
     const input = { name: nameValue.trim(), email: emailValue.trim(), content: content.trim(), rating }
-    const min = comment ? 4 : 5
-    let error = ''
-    if (input.name.length < 2) error = 'Họ tên cần ít nhất 2 ký tự.'
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) error = 'Email không hợp lệ.'
-    else if (input.content.length < min) error = `Nội dung cần ít nhất ${min} ký tự.`
+    const error = messageError(input.name, input.email, input.content, comment)
     if (error) return setFeedback({ message: error, kind: 'error' })
     setFeedback(null)
     setBusy(true)

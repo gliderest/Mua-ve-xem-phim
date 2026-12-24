@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, useRef } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { cinemaService, fillShowtimeSlots, movieService, showtimeService } from '@/services/api'
-import { tmdbService } from '@/services/tmdb'
-import { useReveal } from '@/lib/gsap'
+import { cinemaService, fillShowtimeSlots, showtimeService } from '@/services/api'
+import { useCatalog } from '@/hooks/useCatalog'
+import { cinemaTime, scheduleDays, scheduleLabel } from '@/lib/time'
 import { IconSearch } from '@/components/svg/Icons'
 import type { Cinema, Movie, Showtime } from '@/types'
 
@@ -16,28 +16,21 @@ export function MoviesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const cinemaParam = searchParams.get('cinema') ?? ''
   const [cinemas, setCinemas] = useState<Cinema[]>([])
-  const [selectedCinema, setSelectedCinema] = useState<string>(cinemaParam)
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10))
-  const [movies, setMovies] = useState<Movie[]>([])
-  const [cinemaShowtimes, setCinemaShowtimes] = useState<Array<Showtime & { movie?: Movie }>>([])
+  const selectedCinema = cinemas.find(c => c.id === cinemaParam)?.id ?? cinemas[0]?.id
+  const { movies, loading: catalogLoading, notice } = useCatalog()
+  const [scheduleError, setScheduleError] = useState('')
+  const [selectedDate, setSelectedDate] = useState(() => scheduleDays()[0])
+  const [cinemaShowtimes, setCinemaShowtimes] = useState<Showtime[]>([])
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('ALL')
   const [query, setQuery] = useState('')
-  const listRef = useRef<HTMLDivElement>(null)
-  useReveal(listRef, [movies, loading, filter, query, selectedCinema, selectedDate])
-
   useEffect(() => {
-    cinemaService.list().then((c) => {
-      setCinemas(c)
-      if (c.length > 0) {
-        const matched = cinemaParam && c.some((x) => x.id === cinemaParam) ? cinemaParam : null
-        setSelectedCinema((prev) => matched ?? (prev && c.some((x) => x.id === prev) ? prev : c[0].id))
-      }
-    }).catch(() => setCinemas([]))
-  }, [cinemaParam])
+    let active = true
+    cinemaService.list().then(list => { if (active) setCinemas(list) })
+    return () => { active = false }
+  }, [])
 
   const handleSelectCinema = (id: string) => {
-    setSelectedCinema(id)
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       next.set('cinema', id)
@@ -47,33 +40,17 @@ export function MoviesPage() {
 
   useEffect(() => {
     if (!selectedCinema) return
+    let active = true
     setLoading(true)
-    Promise.all([
-      showtimeService.byCinema(selectedCinema, selectedDate).catch(() => []),
-      movieService.list().catch(() => []),
-    ]).then(async ([sts, backendMovies]) => {
-      let allMovies = backendMovies
-      if (allMovies.length === 0 && tmdbService.enabled) {
-        try {
-          const [nowPlaying, upcoming] = await Promise.all([
-            tmdbService.nowPlayingVN(12),
-            tmdbService.upcomingVN(8),
-          ])
-          allMovies = [...nowPlaying, ...upcoming]
-        } catch { /* ignore */ }
-      }
-      setCinemaShowtimes(sts)
-      // Tab "Tất cả" phải hiện cả phim Đang chiếu + Sắp chiếu (không dùng phim ENDED)
-      const unique: Movie[] = []
-      const added = new Set<string>()
-      for (const m of allMovies) {
-        if (m.status === 'NOW_SHOWING' || m.status === 'COMING_SOON') {
-          if (!added.has(m.id)) { added.add(m.id); unique.push(m) }
-        }
-      }
-      setMovies(unique)
-      setLoading(false)
-    }).catch(() => { setMovies([]); setCinemaShowtimes([]); setLoading(false) })
+    setScheduleError('')
+    showtimeService.byCinema(selectedCinema, selectedDate).then(slots => {
+      if (active) setCinemaShowtimes(slots)
+    }).catch(() => {
+      if (!active) return
+      setCinemaShowtimes([])
+      setScheduleError('Không tải được lịch đã lưu. Đang dùng giờ mẫu.')
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [selectedCinema, selectedDate])
 
   const showtimesByMovie = useMemo(() => {
@@ -86,23 +63,21 @@ export function MoviesPage() {
     return map
   }, [cinemaShowtimes])
 
+  const q = query.trim().toLowerCase()
   const filtered = movies
-  .filter((m) => {
-    const okFilter = filter === 'ALL' || m.status === filter
-    const q = query.trim().toLowerCase()
-    const okQuery = !q || m.title.toLowerCase().includes(q) || m.genre.some((g) => g.toLowerCase().includes(q))
-    return okFilter && okQuery
-  })
-  .sort((a, b) => {
-    // Đang chiếu luôn trên, Sắp chiếu dưới; trong cùng nhóm theo rating giảm dần
-    if (a.status !== b.status) return a.status === 'NOW_SHOWING' ? -1 : 1
-    return (b.rating ?? 0) - (a.rating ?? 0)
-  })
+    .filter(m => filter === 'ALL' || m.status === filter)
+    .filter(m => !q || [m.title, ...m.genre].some(text => text.toLowerCase().includes(q)))
+    .sort((a, b) => {
+      // Đang chiếu luôn trên, trong cùng nhóm theo rating giảm dần.
+      if (a.status !== b.status) return a.status === 'NOW_SHOWING' ? -1 : 1
+      return b.rating - a.rating
+    })
 
-  const dates = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(); d.setDate(d.getDate() + i)
-    return { value: d.toISOString().slice(0, 10), label: d.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' }), isToday: i === 0 }
-  })
+  const dates = scheduleDays().map((value, i) => ({
+    value,
+    label: scheduleLabel(value),
+    isToday: i === 0,
+  }))
 
   const currentCinema = cinemas.find((c) => c.id === selectedCinema)
 
@@ -179,9 +154,11 @@ export function MoviesPage() {
       </section>
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="container">
+          {notice && <div className="alert alert--info">{notice}</div>}
+          {scheduleError && <div className="alert alert--info">{scheduleError}</div>}
           {!selectedCinema ? (
             <div className="state-empty"><p>Vui lòng chọn rạp để xem danh sách phim và lịch chiếu.</p></div>
-          ) : loading ? (
+          ) : loading || catalogLoading ? (
             <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
               {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton" style={{ height: 96 }} />)}
             </div>
@@ -191,7 +168,7 @@ export function MoviesPage() {
               <p>{currentCinema ? `Không có phim nào tại ${currentCinema.name} ngày này.` : 'Không tìm thấy phim phù hợp.'}</p>
             </div>
           ) : (
-            <div className="movie-list" ref={listRef}>
+            <div className="movie-list">
               {filtered.map((m) => (
                 <MovieRowWithShowtimes
                   key={m.id}
@@ -209,8 +186,7 @@ export function MoviesPage() {
 
 function MovieRowWithShowtimes({ movie, showtimes }: { movie: Movie; showtimes: Showtime[] }) {
   const times = showtimes
-    .sort((a, b) => a.startTime.localeCompare(b.startTime))
-    .map((s) => ({ time: new Date(s.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }), id: s.id }))
+    .map((s) => ({ time: cinemaTime(s.startTime), id: s.id, demo: s.synthetic }))
 
   return (
     <article className="movie-row">
@@ -228,8 +204,8 @@ function MovieRowWithShowtimes({ movie, showtimes }: { movie: Movie; showtimes: 
         {times.length > 0 ? (
           <div className="movie-row__showtimes">
             {times.map((t) => (
-              <Link key={t.id} to={`/booking/${t.id}`} className="showtime-chip" aria-label={`${movie.title} lúc ${t.time}`}>
-                {t.time}
+              <Link key={t.id} to={`/booking/${t.id}`} className="showtime-chip" aria-label={`${movie.title} lúc ${t.time}{t.demo && <small>Demo</small>}`}>
+                {t.time}{t.demo && <small>Demo</small>}
               </Link>
             ))}
           </div>

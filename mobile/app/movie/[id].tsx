@@ -42,7 +42,7 @@ function MovieDetail({ id }: { id: string }) {
           <View style={ui.stack}>
             <Text accessibilityRole="header" style={ui.heading}>Suất chiếu</Text>
             <LoadState {...showtimes} />
-            {!showtimes.loading && !showtimes.error && !showtimes.data?.length && <Feedback message="Chưa có suất chiếu được xác nhận." />}
+            {!showtimes.loading && !showtimes.error && !showtimes.data?.length && <Feedback message="Chưa có suất chiếu đã lưu." />}
             {!showtimes.error && showtimes.data?.map(slot => (
               <View style={ui.panel} key={slot.id}>
                 <Text style={ui.label}>{slot.cinema}{slot.room ? ` · ${slot.room}` : ''}</Text>
@@ -64,7 +64,7 @@ function MovieDetail({ id }: { id: string }) {
           {comments.data && !comments.loading && !comments.error && (
             <View style={ui.stack}>
               <Text accessibilityRole="header" style={ui.heading}>Viết bình luận</Text>
-              <MessageForm comment user={user} onSend={async input => {
+              <MessageForm key={user?.id ?? 'guest'} comment user={user} onSend={async input => {
                 const created = await api.addComment(id, input)
                 comments.setData(list => [created, ...(list ?? []).filter(item => item.id !== created.id)])
               }} />

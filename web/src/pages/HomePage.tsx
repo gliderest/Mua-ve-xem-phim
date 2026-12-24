@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { movieService } from '@/services/api'
-import { tmdbService } from '@/services/tmdb'
+import { useCatalog } from '@/hooks/useCatalog'
 import { MovieCard } from '@/components/common/MovieCard'
 import { AdPopup } from '@/components/AdPopup'
 import { PosterArt } from '@/components/svg/PosterArt'
@@ -10,69 +9,16 @@ import { gsap, prefersReducedMotion, useReveal } from '@/lib/gsap'
 import type { Movie } from '@/types'
 
 export function HomePage() {
-  const [movies, setMovies] = useState<Movie[]>([])
-  const [loading, setLoading] = useState(true)
+  const { movies, loading, notice } = useCatalog()
   const listRef = useRef<HTMLDivElement>(null)
   useReveal(listRef, [movies, loading])
-
-  useEffect(() => {
-    let isMounted = true
-
-    const fetchMovies = async () => {
-      try {
-        setLoading(true)
-        // Try backend first
-        const backendMovies = await movieService.list()
-
-        if (backendMovies && backendMovies.length > 0) {
-          // Use backend data if available
-          if (isMounted) setMovies(backendMovies.filter((x) => x.status !== 'ENDED'))
-        } else if (tmdbService.enabled) {
-          // Fallback to TMDB client-side if backend returns empty and TMDB is enabled
-          console.info('[HomePage] Backend returned empty movies, trying TMDB client-side')
-          const [nowPlaying, upcoming] = await Promise.all([
-            tmdbService.nowPlayingVN(12),
-            tmdbService.upcomingVN(8),
-          ])
-          if (isMounted) setMovies([...nowPlaying, ...upcoming])
-        } else {
-          // No data from either source
-          if (isMounted) setMovies([])
-        }
-      } catch (error) {
-        console.error('[HomePage] Error fetching movies:', error)
-        // If backend fails but TMDB is available, try TMDB as fallback
-        if (tmdbService.enabled) {
-          try {
-            const [nowPlaying, upcoming] = await Promise.all([
-              tmdbService.nowPlayingVN(12),
-              tmdbService.upcomingVN(8),
-            ])
-            if (isMounted) setMovies([...nowPlaying, ...upcoming])
-          } catch (tmdbError) {
-            console.error('[HomePage] TMDB fallback also failed:', tmdbError)
-            if (isMounted) setMovies([])
-          }
-        } else {
-          if (isMounted) setMovies([])
-        }
-      } finally {
-        if (isMounted) setLoading(false)
-      }
-    }
-
-    fetchMovies()
-
-    return () => {
-      isMounted = false
-    }
-  }, [])
 
   const nowShowing = movies.filter((m) => m.status === 'NOW_SHOWING')
   const comingSoon = movies.filter((m) => m.status === 'COMING_SOON')
 
   return (
     <>
+      {notice && <div className="alert alert--info">{notice}</div>}
       <Hero movies={nowShowing.slice(0, 8)} />
       <SectionHeader title={<em>Đang chiếu</em>} sub="Phim đang chiếu tại các rạp CINEGA" to="/movies" />
       <div ref={listRef}>

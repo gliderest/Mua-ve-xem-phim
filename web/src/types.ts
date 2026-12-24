@@ -42,6 +42,7 @@ export interface Cinema {
   name: string
   address: string
   description: string
+  roomList?: Room[]
   rooms: number
   district: string
 }
@@ -59,6 +60,7 @@ export interface Showtime {
   movieId: string
   cinemaId: string
   roomId: string
+  synthetic?: boolean
   startTime: string // ISO
   endTime: string // ISO
   priceStandard: number
@@ -82,7 +84,8 @@ export interface Booking {
   bookingCode: string
   userId: string
   showtimeId: string
-  movieId: string
+  movieId?: string
+  startTime?: string
   totalPrice: number
   status: 'PENDING_PAYMENT' | 'PAID' | 'EXPIRED' | 'CANCELLED'
   expiresAt: string
@@ -95,7 +98,6 @@ export interface Comment {
   movieId: string
   userId?: string
   name: string
-  email: string
   content: string
   rating: number // 1-5
   createdAt: string

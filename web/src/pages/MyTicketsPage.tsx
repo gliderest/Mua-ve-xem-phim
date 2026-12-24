@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { bookingService, showtimeService } from '@/services/api'
+import { bookingService } from '@/services/api'
 import { formatVND } from '@/data/mock'
 import { IconTicket, IconArrowRight } from '@/components/svg/Icons'
-import type { Booking, Showtime } from '@/types'
+import { cinemaTime, cinemaDay } from '@/lib/time'
+import type { Booking } from '@/types'
 
 const STATUS: Record<Booking['status'], string> = {
   PENDING_PAYMENT: 'Đang thanh toán',
@@ -14,27 +15,16 @@ const STATUS: Record<Booking['status'], string> = {
 
 export function MyTicketsPage() {
   const [bookings, setBookings] = useState<Booking[]>([])
-  const [showtimes, setShowtimes] = useState<Record<string, Showtime | null>>({})
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    ;(async () => {
-      try {
-        const list = await bookingService.mine()
-        setBookings(list)
-        const map: Record<string, Showtime | null> = {}
-        for (const b of list) {
-          try {
-            map[b.showtimeId] = await showtimeService.byId(b.showtimeId)
-          } catch {
-            map[b.showtimeId] = null
-          }
-        }
-        setShowtimes(map)
-      } finally {
-        setLoading(false)
-      }
-    })()
+    let active = true
+    bookingService.mine()
+      .then(rows => { if (active) setBookings(rows) })
+      .catch(e => { if (active) setError(e.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [])
 
   return (
@@ -47,6 +37,8 @@ export function MyTicketsPage() {
 
         {loading ? (
           <div className="skeleton" style={{ height: 260 }} />
+        ) : error ? (
+          <div className="alert alert--error">{error}</div>
         ) : bookings.length === 0 ? (
           <div className="state-empty">
             <IconTicket size={44} />
@@ -58,22 +50,23 @@ export function MyTicketsPage() {
         ) : (
           <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
             {bookings.map((b) => {
-              const st = showtimes[b.showtimeId]
+              const status = b.status === 'PENDING_PAYMENT' && Date.parse(b.expiresAt) <= Date.now()
+                ? 'EXPIRED' : b.status
               const seats = b.seats.map((s) => `${s.rowLabel}${s.seatNumber}`).join(', ')
-              const time = st ? new Date(st.startTime) : null
+              const time = b.startTime
               return (
                 <article className="card" key={b.id} style={{ padding: 'var(--space-5)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                     <div>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className={`badge ${b.status === 'PAID' ? 'badge--green' : b.status === 'PENDING_PAYMENT' ? 'badge--gold' : 'badge--red'}`}>
-                          {STATUS[b.status]}
+                        <span className={`badge ${status === 'PAID' ? 'badge--green' : status === 'PENDING_PAYMENT' ? 'badge--gold' : 'badge--red'}`}>
+                          {STATUS[status]}
                         </span>
                         <span className="badge">{b.bookingCode}</span>
                       </div>
                       <h3 style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-xl)' }}>
                         {time
-                          ? `Suất ${time.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })} ${time.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                          ? `Suất ${cinemaDay(time)} ${cinemaTime(time)}`
                           : 'Vé xem phim'}
                       </h3>
                       <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginTop: 'var(--space-1)' }}>
@@ -81,12 +74,12 @@ export function MyTicketsPage() {
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-                      {b.status === 'PENDING_PAYMENT' && (
+                      {status === 'PENDING_PAYMENT' && (
                         <Link to={`/payment/${b.id}`} className="btn btn--gold btn--sm">
                           Thanh toán ngay
                         </Link>
                       )}
-                      {b.status === 'PAID' && (
+                      {status === 'PAID' && (
                         <Link to={`/ticket/${b.id}`} className="btn btn--surface btn--sm">
                           Xem vé
                         </Link>

@@ -21,35 +21,37 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const restoring = useRef<Promise<void> | undefined>(undefined)
+  const version = useRef(0)
+  const pending = useRef(Promise.resolve())
 
   useEffect(() => {
-    let active = true
+    const current = ++version.current
+    const active = () => current === version.current
 
     async function restore() {
       try {
         const token = await SecureStore.getItemAsync(tokenKey)
-        if (!token || !active) return
+        if (!token || !active()) return
         const restored = await api.me(token)
-        if (active) setUser(restored)
+        if (active()) setUser(restored)
       } catch (cause) {
-        if (!active) return
+        if (!active()) return
         if (cause instanceof ApiError && cause.status === 401) {
           try {
             await SecureStore.deleteItemAsync(tokenKey)
           } catch {
-            if (active) setError('Không thể xóa phiên đã hết hạn. Vui lòng thử lại.')
+            if (active()) setError('Không thể xóa phiên đã hết hạn. Vui lòng thử lại.')
           }
         } else {
           setError(cause instanceof Error ? cause.message : 'Không thể khôi phục phiên đăng nhập.')
         }
       } finally {
-        if (active) setLoading(false)
+        if (active()) setLoading(false)
       }
     }
 
-    restoring.current = restore()
-    return () => { active = false }
+    pending.current = pending.current.then(restore)
+    return () => { version.current++ }
   }, [attempt])
 
   const retry = () => {
@@ -58,21 +60,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setAttempt(value => value + 1)
   }
 
-  async function acceptSession(profile: MobileUser, token: string) {
-    // Chờ thao tác dọn token cũ kết thúc trước khi lưu phiên mới.
-    await restoring.current
-    await SecureStore.setItemAsync(tokenKey, token)
+  // Tuần tự hóa ghi/xóa để thao tác cũ không xóa token vừa lưu.
+  async function changeSession(profile: MobileUser | null, token?: string) {
+    const current = ++version.current
+    const write = pending.current.then(() => token
+      ? SecureStore.setItemAsync(tokenKey, token)
+      : SecureStore.deleteItemAsync(tokenKey))
+    pending.current = write.catch(() => undefined) // Cho phép lần kế tiếp thử lại, caller vẫn nhận lỗi.
+    await write
+    if (current !== version.current) return
+    setLoading(false)
     setUser(profile)
     setError('')
   }
 
-  async function logout() {
-    await SecureStore.deleteItemAsync(tokenKey)
-    setUser(null)
-    setError('')
-  }
-
-  return <AuthContext.Provider value={{ user, loading, error, retry, acceptSession, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, error, retry, acceptSession: changeSession, logout: () => changeSession(null) }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

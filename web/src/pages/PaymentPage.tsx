@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { bookingService, movieService, cinemaService, showtimeService } from '@/services/api'
+import { useRef, useState, useEffect } from 'react'
+import { Link, useNavigate, Navigate } from 'react-router-dom'
+import { bookingService } from '@/services/api'
 import { formatVND } from '@/data/mock'
 import { useCountdown } from '@/hooks/useCountdown'
 import { IconArrowLeft, IconShield, IconCheck, IconClock, IconAlert } from '@/components/svg/Icons'
-import type { Booking } from '@/types'
+import { useBooking } from '@/hooks/useBooking'
 
 /* ============================================================
    MockQrSvg — QR giả định cho prototype. Kiến trúc #13:
@@ -50,51 +50,34 @@ export function MockQrSvg({ seed, size = 220 }: { seed: string; size?: number })
 }
 
 export function PaymentPage() {
-  const { bookingId } = useParams<{ bookingId: string }>()
   const navigate = useNavigate()
-  const [booking, setBooking] = useState<Booking | null>(null)
-  const [movieTitle, setMovieTitle] = useState('')
-  const [cinemaName, setCinemaName] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { booking, loading, error } = useBooking()
+  const [paymentError, setPaymentError] = useState('')
   const [paying, setPaying] = useState(false)
   const { minutes, seconds, expired } = useCountdown(booking?.expiresAt)
 
+  const active = useRef(true)
   useEffect(() => {
-    if (!bookingId) return
-    ;(async () => {
-      try {
-        const b = await bookingService.byId(bookingId)
-        const st = await showtimeService.byId(b.showtimeId)
-        const mv = await movieService.byId(st.movieId)
-        const cs = await cinemaService.byId(st.cinemaId)
-        setBooking(b)
-        setMovieTitle(mv?.title ?? '')
-        setCinemaName(cs?.name ?? '')
-        if (b.status === 'PAID') navigate(`/ticket/${b.id}`, { replace: true })
-      } catch (e) {
-        setError((e as Error).message)
-      } finally {
-        setLoading(false)
-      }
-    })()
-  }, [bookingId, navigate])
+    active.current = true
+    return () => { active.current = false }
+  }, [])
 
   const simulateBankTransfer = async () => {
-    if (!booking) return
+    if (booking?.status !== 'PENDING_PAYMENT' || expired || paying) return
+    setPaymentError('')
     setPaying(true)
     try {
       // Mock: mô phỏng SePay phát hiện giao dịch → PENDING → PAID
       await new Promise((res) => setTimeout(res, 1800))
-      const paid = await bookingService.markPaid(booking.id)
-      setBooking(paid)
-      navigate(`/ticket/${booking.id}`, { replace: true })
+      if (!active.current) return
+      await bookingService.markPaid(booking.id)
+      if (active.current) navigate(`/ticket/${booking.id}`, { replace: true })
     } catch (e) {
-      setError((e as Error).message)
+      setPaymentError((e as Error).message)
       setPaying(false)
     }
   }
-if (loading) {
+  if (loading) {
     return (
       <section className="section">
         <div className="container">
@@ -104,11 +87,12 @@ if (loading) {
     )
   }
 
-  if (error || !booking) {
+  if (booking?.status === 'PAID') return <Navigate to={'/ticket/' + booking.id} replace />
+  if (error || booking?.status !== 'PENDING_PAYMENT') {
     return (
       <section className="section">
         <div className="container">
-          <div className="alert alert--error">{error ?? 'Không tìm thấy đặt vé.'}</div>
+          <div className="alert alert--error">{error || (booking?.status === 'CANCELLED' ? 'Đặt vé đã hủy.' : 'Không thể thanh toán vé này hoặc vé đã hết hạn.')}</div>
           <Link to="/movies" className="btn btn--ghost" style={{ marginTop: 'var(--space-4)' }}>
             <IconArrowLeft size={18} /> Quay lại
           </Link>
@@ -166,6 +150,7 @@ if (loading) {
               : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`}
           </div>
 
+          {paymentError && <div className="alert alert--error">{paymentError}</div>}
           {expired && (
             <div className="alert alert--error" style={{ marginTop: 'var(--space-4)' }}>
               <IconAlert size={20} /> Thời gian giữ ghế đã kết thúc. Vui lòng tạo đặt vé mới.
@@ -199,11 +184,11 @@ if (loading) {
           <div className="payment-states" style={{ textAlign: 'left' }}>
             <div className="summary-row">
               <span>Phim</span>
-              <strong>{movieTitle}</strong>
+              <strong>{booking.showtime.movie.title}</strong>
             </div>
             <div className="summary-row">
               <span>Rạp</span>
-              <strong>{cinemaName}</strong>
+              <strong>{booking.showtime.cinema.name}</strong>
             </div>
             <div className="summary-row">
               <span>Vé</span>

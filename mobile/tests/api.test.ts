@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { messageError } from '../../web/src/lib/contract'
 import { api, ApiError } from '../services/api'
 
 const base = 'https://cinega.test/api'
@@ -30,6 +31,7 @@ test('API mobile xử lý phiên, lỗi dịch vụ và dữ liệu công khai',
     if (url === base + '/movies/movie-1/showtimes') {
       return Response.json({ data: [
         { id: 'syn-1' },
+        { id: 'stored-demo', _synthetic: true },
         { id: 'slot-1', start_time: '2026-12-21T10:00:00Z', cinema: { name: 'Cinega' }, room: { name: 'A' } },
       ] })
     }
@@ -61,4 +63,29 @@ test('API mobile xử lý phiên, lỗi dịch vụ và dữ liệu công khai',
   await assert.rejects(api.movies(), /Không kết nối được máy chủ/)
   fetchMock.mock.mockImplementationOnce(async () => Response.json({ data: { user: profile, accessToken: null } }))
   await assert.rejects(api.login(input.email, input.password), /thiếu token đăng nhập/)
+
+  const respond = (data: unknown) => fetchMock.mock.mockImplementationOnce(async () => Response.json({ data }))
+  const movie = { id: 'm', title: 'Movie', status: 'NOW_SHOWING', release_date: null, genre: null, rating: null }
+  respond([movie])
+  const [mapped] = await api.movies()
+  assert.deepEqual(mapped.genre, [])
+  assert.equal(mapped.rating, undefined)
+  for (const data of [{}, [{ ...movie, rating: '8' }], [{ ...movie, genre: [1] }], [{ ...movie, release_date: {} }]]) {
+    respond(data)
+    await assert.rejects(api.movies(), /không hợp lệ/)
+  }
+  respond([{ id: 'slot', start_time: 'bad timestamp' }])
+  await assert.rejects(api.showtimes('m'), /không hợp lệ/)
+  respond([{ id: 'comment', name: 'Reader', content: 'Movie', rating: 8 }])
+  await assert.rejects(api.comments('m'), /không hợp lệ/)
+  fetchMock.mock.mockImplementationOnce(async () => Response.json({}, { status: 429 }))
+  await assert.rejects(api.me('demo'), error => error instanceof ApiError && error.status === 429)
+})
+
+test('validation chung cho bình luận và liên hệ', () => {
+  assert.ok(messageError('A', profile.email, 'valid', true))
+  assert.ok(messageError('Test', 'bad', 'valid', false))
+  assert.ok(messageError('Test', profile.email, '1234', false))
+  assert.equal(messageError('Test', profile.email, '1234', true), undefined)
+  assert.equal(messageError('Test', profile.email, '12345', false), undefined)
 })

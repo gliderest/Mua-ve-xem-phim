@@ -6,4 +6,4 @@ export type MobileMovie = Pick<Movie, 'id' | 'title' | 'genre' | 'status'> &
 export type MobileShowtime = Pick<Showtime, 'id' | 'startTime'> & { cinema: string; room?: string }
 export type MobileComment = Pick<Comment, 'id' | 'name' | 'content' | 'rating'>
 export type MobileUser = Pick<User, 'id'> & Partial<Pick<User, 'email' | 'username' | 'fullName'>>
-export type CommentInput = Pick<Comment, 'name' | 'email' | 'content' | 'rating'>
+export type CommentInput = Pick<Comment, 'name' | 'content' | 'rating'> & { email: string }

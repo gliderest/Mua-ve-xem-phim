@@ -5,6 +5,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { env } from './config/env.js'
 import { supabaseAdmin } from './config/supabase.js'
+import { requireAuth } from './middleware/auth.js'
 import { errorHandler, notFound } from './middleware/error.js'
 import { ok } from './lib/api.js'
 import { healthRouter } from './routes/health.js'
@@ -49,14 +50,14 @@ app.use(healthRouter)
 // API endpoints
 app.use('/api/auth', authRouter)
 app.use('/api', catalogRouter) // /movies, /cinemas, /rooms, /showtimes, ...
-app.use('/api/tmdb', tmdbRouter) // proxy TMDB (trailer) — phải đặt TRƯỚC bookingRouter vì router đó có global requireAuth
+app.use('/api/tmdb', tmdbRouter) // proxy TMDB (trailer)
 app.use('/api', contactRouter) // /contact
 app.use('/api', bookingRouter) // /bookings, /bookings/:id/mock-pay
 app.use('/api', sepayWebhookRouter) // /api/webhooks/sepay
 app.use('/api/admin', adminRouter)
 
 // Website views (gọi khi người dùng vào trang chủ/trang nội dung)
-app.post('/api/views', async (req: Request, res, next) => {
+app.post('/api/views', requireAuth, async (req: Request, res, next) => {
   try {
     const path = String(req.body?.path ?? '/')
     const today = new Date().toISOString().slice(0, 10)
@@ -92,7 +93,7 @@ const webDist = webDistCandidates.find((p) => fs.existsSync(path.join(p, 'index.
 if (webDist) {
   app.use(express.static(webDist))
   // SPA fallback: các route không phải /api trả index.html
-  app.get(/^\/?(?!api(\/|$)).*/, (_req, res, next) => {
+  app.get(/^\/(?!api(\/|$)).*/, (_req, res, next) => {
     res.sendFile(path.join(webDist, 'index.html'), (err) => {
       if (err) next(err)
     })

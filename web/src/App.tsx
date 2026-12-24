@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { AuthProvider, RequireAdmin } from '@/context/AuthContext'
+import { AuthProvider, RequireAdmin, RequireAuth } from '@/context/AuthContext'
 import { Layout } from '@/components/layout/Layout'
 import { HomePage } from '@/pages/HomePage'
 import { MoviesPage } from '@/pages/MoviesPage'
@@ -69,11 +69,11 @@ export default function App() {
             <Route path="/movies/:id" element={<MovieDetailPage />} />
             <Route path="/cinemas" element={<CinemasPage />} />
             <Route path="/booking/:showtimeId" element={<BookingPage />} />
-            <Route path="/payment/:bookingId" element={<PaymentPage />} />
-            <Route path="/ticket/:bookingId" element={<TicketPage />} />
+            <Route path="/payment/:bookingId" element={<RequireAuth><PaymentPage /></RequireAuth>} />
+            <Route path="/ticket/:bookingId" element={<RequireAuth><TicketPage /></RequireAuth>} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
-            <Route path="/my-tickets" element={<MyTicketsPage />} />
+            <Route path="/my-tickets" element={<RequireAuth><MyTicketsPage /></RequireAuth>} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route

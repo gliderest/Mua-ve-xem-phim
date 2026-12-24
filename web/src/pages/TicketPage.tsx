@@ -1,50 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { bookingService, cinemaService, movieService, showtimeService } from '@/services/api'
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
+import { useBooking } from '@/hooks/useBooking'
 import { formatVND } from '@/data/mock'
 import { gsap, prefersReducedMotion } from '@/lib/gsap'
 import { IconArrowLeft, IconCheck } from '@/components/svg/Icons'
-import type { Booking } from '@/types'
+import { cinemaTime, cinemaDay } from '@/lib/time'
 import { MockQrSvg } from '@/pages/PaymentPage'
 
 export function TicketPage() {
-  const { bookingId } = useParams<{ bookingId: string }>()
+  const { booking, loading, error } = useBooking()
   const ticketRef = useRef<HTMLDivElement>(null)
-  const [booking, setBooking] = useState<Booking | null>(null)
-  const [movieTitle, setMovieTitle] = useState('')
-  const [cinemaName, setCinemaName] = useState('')
-  const [roomName, setRoomName] = useState('')
-  const [startTime, setStartTime] = useState<Date | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [animate, setAnimate] = useState(false)
 
   useEffect(() => {
-    if (!bookingId) return
-    ;(async () => {
-      try {
-        const b = await bookingService.byId(bookingId)
-        const st = await showtimeService.byId(b.showtimeId)
-        const mv = await movieService.byId(st.movieId)
-        const cs = await cinemaService.byId(st.cinemaId)
-        setBooking(b)
-        setMovieTitle(mv?.title ?? '')
-        setCinemaName(cs?.name ?? '')
-        setRoomName(st.roomId ? `Screen ${b.showtimeId.slice(-1)}` : '')
-        setStartTime(new Date(st.startTime))
-      } catch (e) {
-        setError((e as Error).message)
-      } finally {
-        setLoading(false)
-      }
-    })()
-  }, [bookingId])
-
-  useEffect(() => {
-    if (loading || !booking || animate) return
+    if (booking?.status !== 'PAID') return
     const el = ticketRef.current
     if (!el) return
-    setAnimate(true)
     if (prefersReducedMotion()) return
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
@@ -55,7 +25,7 @@ export function TicketPage() {
         .from('.ticket-success-badge', { scale: 0.6, opacity: 0, duration: 0.5, ease: 'back.out(2)' }, '-=0.1')
     }, el)
     return () => ctx.revert()
-  }, [loading, booking, animate])
+  }, [booking])
 
   if (loading) {
     return (
@@ -67,11 +37,11 @@ export function TicketPage() {
     )
   }
 
-  if (error || !booking) {
+  if (error || booking?.status !== 'PAID') {
     return (
       <section className="section">
         <div className="container">
-          <div className="alert alert--error">{error ?? 'Không tìm thấy vé.'}</div>
+          <div className="alert alert--error">{error || 'Chỉ có thể xem vé đã thanh toán.'}</div>
           <Link to="/movies" className="btn btn--ghost" style={{ marginTop: 'var(--space-4)' }}>
             <IconArrowLeft size={18} /> Quay lại
           </Link>
@@ -80,6 +50,7 @@ export function TicketPage() {
     )
   }
 
+  const { movie, cinema, room, startTime } = booking.showtime
   const seatLabels = booking.seats.map((s) => `${s.rowLabel}${s.seatNumber}`).join(', ')
 
   return (
@@ -97,7 +68,7 @@ export function TicketPage() {
             <div>
               <span className="badge badge--gold">Vé điện tử</span>
               <h2 className="ticket__movie" style={{ marginTop: 'var(--space-2)' }}>
-                {movieTitle}
+                {movie.title}
               </h2>
             </div>
             <span style={{ color: 'var(--accent-strong)', fontFamily: 'var(--font-display)', fontSize: 'var(--text-xl)', letterSpacing: '0.14em' }}>
@@ -109,18 +80,16 @@ export function TicketPage() {
             <dl className="ticket__meta-grid">
               <div>
                 <dt>Rạp</dt>
-                <dd>{cinemaName}</dd>
+                <dd>{cinema.name}</dd>
               </div>
               <div>
                 <dt>Phòng</dt>
-                <dd>{roomName}</dd>
+                <dd>{room.name}</dd>
               </div>
               <div>
                 <dt>Suất chiếu</dt>
                 <dd>
-                  {startTime
-                    ? `${startTime.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })} ${startTime.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
-                    : '—'}
+                  {cinemaDay(startTime)} {cinemaTime(startTime)}
                 </dd>
               </div>
               <div>

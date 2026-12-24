@@ -10,7 +10,7 @@ export default function Contact() {
   return (
     <Page>
       <Text accessibilityRole="header" style={ui.heading}>Gửi lời nhắn đến CINEGA</Text>
-      <MessageForm user={user} onSend={api.contact} />
+      <MessageForm key={user?.id ?? 'guest'} user={user} onSend={api.contact} />
     </Page>
   )
 }

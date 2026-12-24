@@ -1,7 +1,8 @@
+import { bookedSeats } from '../lib/seats.js'
+import { movieRow, syncMovies, tmdb, vietnamDate } from '../lib/movies.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../config/supabase.js'
-import { requireAuth } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { AppError } from '../middleware/error.js'
 import { ok } from '../lib/api.js'
@@ -10,14 +11,7 @@ import type { Request } from 'express'
 
 export const catalogRouter = Router()
 
-/* ---------------- Sync TMDB on-empty (để lần đầu có phim ngay) ---------------- */
-const TMDB_GENRES: Record<number, string> = {
-  28: 'Hành động', 12: 'Phiêu lưu', 16: 'Hoạt hình', 35: 'Hài', 80: 'Tội phạm',
-  18: 'Chính kịch', 10751: 'Gia đình', 14: 'Kỳ ảo', 36: 'Lịch sử', 27: 'Kinh dị',
-  10402: 'Âm nhạc', 9648: 'Bí ẩn', 10749: 'Lãng mạn', 878: 'Khoa học viễn tưởng',
-  53: 'Giật gân', 10752: 'Chiến tranh', 37: 'Miền Tây', 99: 'Tài liệu', 10770: 'TV Movie',
-}
-
+/* ---------------- Đồng bộ TMDB theo TTL ---------------- */
 let lastTmdbSyncAt = 0
 let tmdbSyncInflight: Promise<void> | null = null
 const TMDB_SYNC_TTL_MS = 30 * 60 * 1000 // 30 phút
@@ -28,85 +22,10 @@ async function syncTmdbLatest(force = false): Promise<void> {
   if (!force && now - lastTmdbSyncAt < TMDB_SYNC_TTL_MS) return
   if (tmdbSyncInflight) return tmdbSyncInflight
 
-  tmdbSyncInflight = (async () => {
-    try {
-      const today = new Date().toISOString().slice(0, 10)
-      const activeTmdbIds = new Set<number>()
-      const endpoints: Array<{ path: string; defaultStatus: 'NOW_SHOWING' | 'COMING_SOON' }> = [
-        { path: '/movie/now_playing?language=vi-VN&region=VN&page=1', defaultStatus: 'NOW_SHOWING' },
-        { path: '/movie/upcoming?language=vi-VN&region=VN&page=1', defaultStatus: 'COMING_SOON' },
-      ]
-
-      for (const { path, defaultStatus } of endpoints) {
-        try {
-          const r = await fetch(`https://api.themoviedb.org/3${path}&api_key=${env.TMDB_API_KEY}`)
-          if (!r.ok) continue
-          const j = (await r.json()) as {
-            results?: Array<{
-              id: number
-              title: string
-              original_title: string
-              overview: string
-              release_date: string
-              poster_path: string | null
-              backdrop_path: string | null
-              vote_average: number
-              vote_count: number
-              genre_ids?: number[]
-              runtime?: number
-            }>
-          }
-          for (const m of j.results ?? []) {
-            activeTmdbIds.add(m.id)
-            const status =
-              defaultStatus === 'NOW_SHOWING'
-                ? 'NOW_SHOWING'
-                : m.release_date && m.release_date <= today
-                  ? 'NOW_SHOWING'
-                  : 'COMING_SOON'
-            await supabaseAdmin.from('movies').upsert(
-              {
-                tmdb_id: m.id,
-                title: m.title || m.original_title,
-                original_title: m.original_title,
-                overview: m.overview?.trim() || null,
-                duration_minutes: m.runtime ?? null,
-                genre: (m.genre_ids ?? []).slice(0, 3).map((g) => TMDB_GENRES[g] ?? `#${g}`),
-                release_date: m.release_date || null,
-                poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : null,
-                backdrop_url: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : null,
-                rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
-                vote_count: m.vote_count ?? 0,
-                status,
-              },
-              { onConflict: 'tmdb_id' },
-            )
-          }
-        } catch {
-          /* giữ nguyên nếu lỗi mạng */
-        }
-      }
-
-      // Đánh dấu các phim TMDB cũ không còn trong danh sách mới là ENDED
-      if (activeTmdbIds.size > 0) {
-        const { data: existingMovies } = await supabaseAdmin
-          .from('movies')
-          .select('id, tmdb_id, status')
-          .not('tmdb_id', 'is', null)
-          .neq('status', 'ENDED')
-        const staleIds = (existingMovies ?? [])
-          .filter((m: { tmdb_id: number | null }) => m.tmdb_id !== null && !activeTmdbIds.has(m.tmdb_id))
-          .map((m: { id: string }) => m.id)
-        if (staleIds.length > 0) {
-          await supabaseAdmin.from('movies').update({ status: 'ENDED' }).in('id', staleIds)
-        }
-      }
-
-      lastTmdbSyncAt = Date.now()
-    } finally {
-      tmdbSyncInflight = null
-    }
-  })()
+  tmdbSyncInflight = syncMovies('auto')
+    .then(() => { lastTmdbSyncAt = Date.now() })
+    .catch(() => { console.warn('Đồng bộ TMDB gián đoạn, dùng danh mục đã lưu.') })
+    .finally(() => { tmdbSyncInflight = null })
 
   return tmdbSyncInflight
 }
@@ -136,7 +55,33 @@ catalogRouter.get('/movies/:id', async (req: Request, res, next) => {
   } catch (e) { next(e) }
 })
 
+function vietnamTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit',
+  })
+}
+
 const DEFAULT_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15']
+
+function demoSlot(movie: string, cinema: string, room: string | null, date: string, time: string) {
+  const start = date + 'T' + time + ':00+07:00'
+  return {
+    id: ['syn', cinema, movie, date, time].join('-'),
+    _synthetic: true,
+    movie_id: movie,
+    cinema_id: cinema,
+    room_id: room,
+    date,
+    start_time: start,
+    end_time: start,
+    price_standard: 90000,
+    price_vip: 120000,
+  }
+}
+
+function byStart(a: { start_time: string }, b: { start_time: string }) {
+  return Date.parse(a.start_time) - Date.parse(b.start_time)
+}
 
 /* ---------------- Showtimes của phim --------------------
    Trả suất thật trong DB, đồng thời bổ sung đủ các slot giờ chiếu
@@ -171,45 +116,36 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
       return
     }
 
-    const [{ data: cinemas, error: cErr }, { data: rooms }] = await Promise.all([
+    const [{ data: cinemas, error: cErr }, { data: rooms, error: roomErr }] = await Promise.all([
       supabaseAdmin.from('cinemas').select('id, name, district').order('name'),
-      supabaseAdmin.from('rooms').select('id, cinema_id').order('created_at'),
+      supabaseAdmin.from('rooms').select('id, cinema_id, name').order('created_at'),
     ])
     if (cErr) throw cErr
+    if (roomErr) throw roomErr
 
     const existingSlotKeys = new Set<string>()
     for (const s of real as Array<{ cinema_id: string; date: string; start_time: string }>) {
-      const hhmm = (s.start_time ?? '').slice(11, 16)
+      const hhmm = vietnamTime(s.start_time)
       existingSlotKeys.add(`${s.cinema_id}|${s.date}|${hhmm}`)
     }
 
-    const synthetic: any[] = []
+    const synthetic = []
     for (let d = 0; d < 7; d++) {
-      const date = new Date(Date.now() + d * 86400000).toISOString().slice(0, 10)
+      const date = vietnamDate(new Date(Date.now() + d * 86400000))
       for (const c of cinemas ?? []) {
         const room = (rooms ?? []).find((r: { cinema_id: string }) => r.cinema_id === c.id)
         for (const t of DEFAULT_SHOWTIME_SLOTS) {
           if (existingSlotKeys.has(`${c.id}|${date}|${t}`)) continue
           synthetic.push({
-            id: `syn-${c.id}-${resolvedMovieId}-${date}-${t}`,
-            movie_id: resolvedMovieId,
-            cinema_id: c.id,
-            room_id: room?.id ?? null,
-            date,
-            start_time: `${date}T${t}:00`,
-            end_time: `${date}T${t}:00`,
-            price_standard: 90000,
-            price_vip: 120000,
+            ...demoSlot(resolvedMovieId, c.id, room?.id ?? null, date, t),
             cinema: { name: c.name, district: c.district ?? '' },
-            room: { name: room ? `Phòng ${(room as { id: string }).id.slice(0, 4)}` : null },
+            room: { name: room?.name ?? null },
           })
         }
       }
     }
 
-    const all = [...real, ...synthetic].sort((a: any, b: any) =>
-      (a.start_time ?? '').localeCompare(b.start_time ?? ''),
-    )
+    const all = [...real, ...synthetic].sort(byStart)
     ok(res, all)
   } catch (e) { next(e) }
 })
@@ -217,7 +153,7 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
 /* ---------------- Cinemas ---------------- */
 catalogRouter.get('/cinemas', async (_req, res, next) => {
   try {
-    const { data, error } = await supabaseAdmin.from('cinemas').select('*, rooms(count)').order('name')
+    const { data, error } = await supabaseAdmin.from('cinemas').select('*, rooms(count), room_list:rooms(id,name,cinema_id,rows,cols)').order('name')
     if (error) throw error
     ok(res, data)
   } catch (e) { next(e) }
@@ -236,9 +172,9 @@ catalogRouter.get('/cinemas/:id', async (req: Request, res, next) => {
 catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
   try {
     const cinemaId = req.params.id
-    const date = (req.query.date as string) || new Date().toISOString().slice(0, 10)
+    const date = (req.query.date as string) || vietnamDate()
 
-    const [{ data: existing, error: stErr }, { data: activeMovies, error: mvErr }, { data: rooms }] = await Promise.all([
+    const [{ data: existing, error: stErr }, { data: activeMovies, error: mvErr }, { data: rooms, error: roomErr }] = await Promise.all([
       supabaseAdmin
         .from('showtimes')
         .select('*, movie:movies(id, title, poster_url, status, duration_minutes, genre)')
@@ -258,35 +194,25 @@ catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
     ])
     if (stErr) throw stErr
     if (mvErr) throw mvErr
+    if (roomErr) throw roomErr
 
     const fallbackRoomId = rooms?.[0]?.id ?? null
     const existingKeys = new Set(
-      (existing ?? []).map((s: any) => `${s.movie_id}|${(s.start_time ?? '').slice(11, 16)}`),
+      (existing ?? []).map(s => `${s.movie_id}|${vietnamTime(s.start_time)}`),
     )
 
-    const synthetic: any[] = []
+    const synthetic = []
     for (const mv of activeMovies ?? []) {
       for (const t of DEFAULT_SHOWTIME_SLOTS) {
         if (existingKeys.has(`${mv.id}|${t}`)) continue
         synthetic.push({
-          id: `syn-${cinemaId}-${mv.id}-${date}-${t}`,
-          movie_id: mv.id,
-          cinema_id: cinemaId,
-          room_id: fallbackRoomId,
-          date,
-          start_time: `${date}T${t}:00`,
-          end_time: `${date}T${t}:00`,
-          price_standard: 90000,
-          price_vip: 120000,
+          ...demoSlot(mv.id, cinemaId, fallbackRoomId, date, t),
           movie: mv,
-          _synthetic: true,
         })
       }
     }
 
-    const all = [...(existing ?? []), ...synthetic].sort((a: any, b: any) =>
-      (a.start_time ?? '').localeCompare(b.start_time ?? ''),
-    )
+    const all = [...(existing ?? []), ...synthetic].sort(byStart)
 
     ok(res, all)
   } catch (e) { next(e) }
@@ -308,11 +234,12 @@ const SYN_RE = /^syn-([0-9a-f-]{36}|[a-z0-9_-]+)-([0-9a-f-]{36}|tmdb-\d+)-(\d{4}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function ensureTmdbMovieInDb(tmdbId: number): Promise<{ id: string; duration_minutes?: number | null } | null> {
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: lookupError } = await supabaseAdmin
     .from('movies')
     .select('id, duration_minutes')
     .eq('tmdb_id', tmdbId)
     .maybeSingle()
+  if (lookupError) throw lookupError
   if (existing) return existing as { id: string; duration_minutes?: number | null }
 
   let payload: Record<string, unknown> = {
@@ -323,29 +250,11 @@ async function ensureTmdbMovieInDb(tmdbId: number): Promise<{ id: string; durati
 
   if (env.TMDB_API_KEY) {
     try {
-      const r = await fetch(`https://api.themoviedb.org/3/movie/${tmdbId}?language=vi-VN&api_key=${env.TMDB_API_KEY}`)
-      if (r.ok) {
-        const m = (await r.json()) as {
-          title?: string; original_title?: string; overview?: string; release_date?: string;
-          poster_path?: string | null; backdrop_path?: string | null; vote_average?: number;
-          vote_count?: number; genres?: Array<{ id: number; name: string }>; runtime?: number;
-        }
-        payload = {
-          tmdb_id: tmdbId,
-          title: m.title || m.original_title || `Phim TMDB #${tmdbId}`,
-          original_title: m.original_title ?? null,
-          overview: m.overview?.trim() || null,
-          duration_minutes: m.runtime ?? 120,
-          genre: (m.genres ?? []).slice(0, 3).map((g) => g.name),
-          release_date: m.release_date || null,
-          poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w500${m.poster_path}` : null,
-          backdrop_url: m.backdrop_path ? `https://image.tmdb.org/t/p/w1280${m.backdrop_path}` : null,
-          rating: m.vote_average ? Math.round(m.vote_average * 10) / 10 : 0,
-          vote_count: m.vote_count ?? 0,
-          status: m.release_date && m.release_date <= new Date().toISOString().slice(0, 10) ? 'NOW_SHOWING' : 'COMING_SOON',
-        }
-      }
-    } catch { /* fallback to minimal payload */ }
+      const movie = await tmdb<Parameters<typeof movieRow>[0]>(String(tmdbId))
+      payload = movieRow({ ...movie, runtime: movie.runtime ?? 120 })
+    } catch {
+      console.warn('Dùng thông tin phim tối thiểu cho lịch demo.')
+    }
   }
 
   const { data: upserted, error } = await supabaseAdmin
@@ -366,18 +275,20 @@ async function ensureSeatsForRoom(roomId: string) {
       seatsPayload.push({ room_id: roomId, row_label: rowLabel, seat_number: num, seat_type: seatType })
     }
   }
-  const { data: inserted } = await supabaseAdmin.from('seats').insert(seatsPayload).select('*')
-  return inserted ?? []
+  const { data: inserted, error } = await supabaseAdmin.from('seats').insert(seatsPayload).select('*')
+  if (error) throw error
+  return inserted
 }
 
 async function ensureRoomForCinema(cinemaId: string): Promise<string | null> {
-  const { data: room } = await supabaseAdmin
+  const { data: room, error } = await supabaseAdmin
     .from('rooms')
     .select('id')
     .eq('cinema_id', cinemaId)
     .order('created_at')
     .limit(1)
     .maybeSingle()
+  if (error) throw error
   if (room?.id) return room.id
 
   const { data: createdRoom, error: roomErr } = await supabaseAdmin
@@ -395,7 +306,7 @@ async function resolveSyntheticShowtime(rawId: string) {
   const m = SYN_RE.exec(rawId)
   if (!m) return null
   const [, rawCinemaId, rawMovieId, date, hhmm] = m
-  const startIso = `${date}T${hhmm}:00`
+  const startIso = `${date}T${hhmm}:00+07:00`
 
   let cinemaId = rawCinemaId
   if (!UUID_RE.test(cinemaId)) {
@@ -411,16 +322,17 @@ async function resolveSyntheticShowtime(rawId: string) {
   if (!movie?.id) return null
 
   // Kiểm tra nếu đã có suất chiếu thật trùng rạp + phim + giờ bắt đầu
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: lookupError } = await supabaseAdmin
     .from('showtimes')
     .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')
     .eq('cinema_id', cinemaId)
     .eq('movie_id', movie.id)
     .eq('date', date)
     .gte('start_time', startIso)
-    .lte('start_time', `${date}T${hhmm}:59`)
+    .lte('start_time', `${date}T${hhmm}:59+07:00`)
     .limit(1)
     .maybeSingle()
+  if (lookupError) throw lookupError
   if (existing) return existing
 
   const roomId = await ensureRoomForCinema(cinemaId)
@@ -452,7 +364,7 @@ catalogRouter.get('/showtimes/:id', async (req: Request, res, next) => {
     if (req.params.id.startsWith('syn-')) {
       const resolved = await resolveSyntheticShowtime(req.params.id)
       if (!resolved) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
-      ok(res, resolved)
+      ok(res, { ...resolved, _synthetic: true })
       return
     }
     const { data, error } = await supabaseAdmin
@@ -481,28 +393,7 @@ catalogRouter.get('/showtimes/:id/seats', async (req: Request, res, next) => {
       seats = await ensureSeatsForRoom(st.room_id)
     }
 
-    // Ghế đã được đặt: booking PAID, hoặc PENDING mà chưa hết hạn giữ ghế
-    const { data: bookingRows, error: bkErr } = await supabaseAdmin
-      .from('bookings')
-      .select('id, status, expires_at')
-      .eq('showtime_id', showtimeId)
-    if (bkErr) throw bkErr
-    const activeBookingIds = (bookingRows ?? [])
-      .filter((b: { status: string; expires_at: string }) =>
-        b.status === 'PAID' || (b.status === 'PENDING_PAYMENT' && new Date(b.expires_at) > new Date()),
-      )
-      .map((b: { id: string }) => b.id)
-
-    let bookedSet = new Set<string>()
-    if (activeBookingIds.length > 0) {
-      const { data: rows, error: bErr } = await supabaseAdmin
-        .from('booking_seats')
-        .select('seat_id')
-        .in('booking_id', activeBookingIds)
-      if (bErr) throw bErr
-      bookedSet = new Set((rows ?? []).map((r: { seat_id: string }) => r.seat_id))
-    }
-
+    const bookedSet = await bookedSeats(showtimeId)
     const mapped = (seats ?? []).map((s: { id: string; row_label: string; seat_number: number; seat_type: string }) => ({
       id: s.id,
       rowLabel: s.row_label,
@@ -516,10 +407,10 @@ catalogRouter.get('/showtimes/:id/seats', async (req: Request, res, next) => {
 
 /* ---------------- Comments ---------------- */
 const commentSchema = z.object({
-  name: z.string().min(2, 'Nhập tên của bạn.'),
+  name: z.string().trim().min(2, 'Nhập tên của bạn.'),
   email: z.string().email('Email không hợp lệ.'),
-  content: z.string().min(4, 'Nội dung quá ngắn.'),
-  rating: z.number().min(1).max(5),
+  content: z.string().trim().min(4, 'Nội dung quá ngắn.'),
+  rating: z.number().int().min(1).max(5),
 })
 const publicCommentFields = 'id, movie_id, name, content, rating, created_at'
 
