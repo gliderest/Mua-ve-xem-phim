@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { BookingAccess, type BookingRequest } from '../../components/BookingAccess'
+import { MockQr } from '../../components/MockQr'
 import { Button, Feedback, LoadState, Page } from '../../components/ui'
 import { api } from '../../services/api'
 import { bookingStatus, isUuid, showtimeFormat, vnd } from '../../services/booking'
 import { useResource } from '../../services/useResource'
-import { ui } from '../../theme'
+import { colors, ui } from '../../theme'
 
 export default function TicketRoute() {
   const { id: param } = useLocalSearchParams<{ id: string }>()
@@ -62,15 +63,23 @@ function Ticket({ id, request }: { id: string; request: BookingRequest }) {
 
   return (
     <Page>
-      <View style={ui.panel}>
+      <View style={[ui.panel, styles.ticketCard]}>
         <Text accessibilityRole="header" style={ui.heading}>{paid ? 'Vé điện tử demo' : 'Đơn đặt vé'}</Text>
-        <Text style={[ui.label, ui.accent]}>{booking.bookingCode}</Text>
-        <Text style={ui.body}>{bookingStatus(booking, now)}</Text>
+        <Text style={[ui.label, ui.accent, styles.code]}>{booking.bookingCode}</Text>
+        <Text style={[ui.body, paid && styles.paidStatus]}>{bookingStatus(booking, now)}</Text>
         {booking.title ? <Text style={ui.label}>{booking.title}</Text> : null}
         {booking.cinema ? <Text style={ui.body}>{booking.cinema}{booking.room ? ` · ${booking.room}` : ''}</Text> : null}
         {booking.startTime && Number.isFinite(Date.parse(booking.startTime)) ? <Text style={ui.muted}>{showtimeFormat.format(new Date(booking.startTime))}</Text> : null}
         {booking.seatLabels.length ? <Text style={ui.body}>Ghế: {booking.seatLabels.join(', ')}</Text> : null}
         <Text style={ui.label}>{vnd.format(booking.totalPrice)}</Text>
+
+        {paid ? (
+          <View style={styles.qrSection}>
+            <View style={styles.divider} />
+            <MockQr seed={booking.bookingCode} size={175} />
+            <Text style={styles.qrHint}>Quét mã QR demo tại cửa rạp để đổi soát vé</Text>
+          </View>
+        ) : null}
       </View>
       {booking.status === 'PENDING_PAYMENT' && (
         <>
@@ -89,3 +98,18 @@ function Ticket({ id, request }: { id: string; request: BookingRequest }) {
     </Page>
   )
 }
+
+const styles = StyleSheet.create({
+  ticketCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: 18,
+    gap: 8,
+  },
+  code: { letterSpacing: 2 },
+  paidStatus: { color: colors.success, fontWeight: '700' },
+  qrSection: { marginTop: 8, alignItems: 'center', gap: 12 },
+  divider: { alignSelf: 'stretch', borderBottomWidth: 1, borderStyle: 'dashed', borderBottomColor: colors.border },
+  qrHint: { fontSize: 12, color: colors.muted, textAlign: 'center' },
+})

@@ -52,7 +52,8 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
   const columns = Math.max(1, ...seats.map(seat => seat.seatNumber))
   // Page có padding 20 mỗi bên; chừa 16 cho tên hàng và gap 2 giữa các cột.
   const compactSize = Math.max(18, Math.min(42, Math.floor((width - 40 - 16 - columns * 2) / columns)))
-  const seatSize = zoom ? 42 : compactSize
+  const seatSize = zoom ? 44 : compactSize
+  const labelFontSize = zoom ? 12 : compactSize >= 26 ? 9 : compactSize >= 22 ? 8 : 7
   const rows = new Map<string, MobileSeat[]>()
   for (const seat of seats) {
     const row = rows.get(seat.rowLabel) ?? []
@@ -122,7 +123,7 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
                           accessibilityLabel={`Ghế ${row}${seat.seatNumber}${vip ? ' VIP' : ''}${booked ? ', đã giữ' : ''}`}
                           disabled={disabled} style={[styles.seat, { width: seatSize, height: Math.max(seatSize, 32) }, vip && styles.vip, checked && styles.checked, booked && styles.booked]}
                           onPress={() => setSelected(previous => previous.includes(seat.id) ? previous.filter(value => value !== seat.id) : [...previous, seat.id])}>
-                          <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[styles.seatText, seatSize < 23 && styles.tiny, checked && styles.checkedText, booked && styles.bookedText]}>{booked ? '×' : seat.seatNumber}</Text>
+                          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55} maxFontSizeMultiplier={1.2} style={[styles.seatText, { fontSize: labelFontSize }, checked && styles.checkedText, booked && styles.bookedText]}>{`${row}${seat.seatNumber}`}</Text>
                         </Pressable>
                       )
                     })}

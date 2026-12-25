@@ -22,8 +22,8 @@ export const env = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
   // Frontend / CORS
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
-  // Bản đồ án: ghế demo có thể tắt bằng DEMO_SEATS=false.
-  DEMO_SEATS: process.env.DEMO_SEATS !== 'false',
+  // Tắt ghế giả lập mặc định; chỉ bật khi đặt DEMO_SEATS=true.
+  DEMO_SEATS: process.env.DEMO_SEATS === 'true',
   // SePay webhook (mock ở dev)
   SEPAY_API_KEY: process.env.SEPAY_API_KEY || '',
   SEPAY_WEBHOOK_SECRET: process.env.SEPAY_WEBHOOK_SECRET || '',
