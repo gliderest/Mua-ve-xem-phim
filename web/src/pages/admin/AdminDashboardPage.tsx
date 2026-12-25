@@ -120,9 +120,14 @@ function AdminMovies() {
     movieService.list().then(setMovies).catch(e => setNotice(e.message)).finally(() => setLoading(false))
   }, [])
 
-  const remove = (id: string) => {
-    setMovies((prev) => prev.filter((m) => m.id !== id))
-    setNotice('Đã xóa phim (mock).')
+  const remove = async (id: string) => {
+    try {
+      await adminService.deleteMovie(id)
+      setMovies((prev) => prev.filter((m) => m.id !== id))
+      setNotice('Đã xóa phim.')
+    } catch (e) {
+      setNotice((e as Error).message)
+    }
     setTimeout(() => setNotice(null), 3000)
   }
 
@@ -194,9 +199,14 @@ function AdminComments() {
     adminService.comments().then(setComments).catch(e => setNotice(e.message)).finally(() => setLoading(false))
   }, [])
 
-  const remove = (id: string) => {
-    setComments((prev) => prev.filter((c) => c.id !== id))
-    setNotice('Đã xóa khỏi danh sách hiển thị.')
+  const remove = async (id: string) => {
+    try {
+      await adminService.deleteComment(id)
+      setComments((prev) => prev.filter((c) => c.id !== id))
+      setNotice('Đã xóa bình luận.')
+    } catch (e) {
+      setNotice((e as Error).message)
+    }
     setTimeout(() => setNotice(null), 3000)
   }
 
@@ -579,9 +589,14 @@ function AdminContact() {
     adminService.messages().then(setMessages).catch(e => setNotice(e.message))
   }, [])
 
-  const resolve = (id: string) => {
-    setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, status: 'RESOLVED' as const } : m)))
-    setNotice('Đã đánh dấu đã xử lý (mock).')
+  const resolve = async (id: string) => {
+    try {
+      const updated = await adminService.updateContactStatus(id, 'RESOLVED')
+      setMessages((prev) => prev.map((m) => (m.id === id ? updated : m)))
+      setNotice('Đã đánh dấu đã xử lý.')
+    } catch (e) {
+      setNotice((e as Error).message)
+    }
     setTimeout(() => setNotice(null), 3000)
   }
 
