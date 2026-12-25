@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react'
-import { Link, useNavigate, Navigate } from 'react-router-dom'
+import { Link, useNavigate, Navigate, useParams } from 'react-router-dom'
 import { bookingService } from '@/services/api'
 import { formatVND } from '@/data/mock'
 import { useCountdown } from '@/hooks/useCountdown'
@@ -50,6 +50,11 @@ export function MockQrSvg({ seed, size = 220 }: { seed: string; size?: number })
 }
 
 export function PaymentPage() {
+  const { bookingId } = useParams()
+  return bookingId ? <Payment key={bookingId} /> : null
+}
+
+function Payment() {
   const navigate = useNavigate()
   const { booking, loading, error } = useBooking()
   const [paymentError, setPaymentError] = useState('')
@@ -73,8 +78,10 @@ export function PaymentPage() {
       await bookingService.markPaid(booking.id)
       if (active.current) navigate(`/ticket/${booking.id}`, { replace: true })
     } catch (e) {
-      setPaymentError((e as Error).message)
-      setPaying(false)
+      if (active.current) {
+        setPaymentError((e as Error).message)
+        setPaying(false)
+      }
     }
   }
   if (loading) {

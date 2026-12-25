@@ -1,4 +1,4 @@
-import type { MovieStatus, Role } from '../types'
+import type { Booking, MovieStatus, Role } from '../types'
 
 export type MovieRow = {
   id: string
@@ -72,4 +72,10 @@ export function messageError(name: string, email: string, content: string, comme
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Email không hợp lệ.'
   const min = comment ? 4 : 5
   if (content.length < min) return `Nội dung cần ít nhất ${min} ký tự.`
+}
+
+export const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 })
+export const formatVND = (amount: number) => vnd.format(amount)
+export function effectiveBookingStatus(booking: Pick<Booking, 'status' | 'expiresAt'>, now = Date.now()) {
+  return booking.status === 'PENDING_PAYMENT' && Date.parse(booking.expiresAt) <= now ? 'EXPIRED' : booking.status
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { bookingService } from '@/services/api'
-import { formatVND } from '@/data/mock'
+import { formatVND, effectiveBookingStatus } from '@/lib/contract'
 import { IconTicket, IconArrowRight } from '@/components/svg/Icons'
 import { cinemaTime, cinemaDay } from '@/lib/time'
 import type { Booking } from '@/types'
@@ -50,8 +50,7 @@ export function MyTicketsPage() {
         ) : (
           <div style={{ display: 'grid', gap: 'var(--space-4)' }}>
             {bookings.map((b) => {
-              const status = b.status === 'PENDING_PAYMENT' && Date.parse(b.expiresAt) <= Date.now()
-                ? 'EXPIRED' : b.status
+              const status = effectiveBookingStatus(b)
               const seats = b.seats.map((s) => `${s.rowLabel}${s.seatNumber}`).join(', ')
               const time = b.startTime
               return (

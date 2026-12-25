@@ -27,6 +27,7 @@ function SeatSelection({ showtimeId }: { showtimeId: string }) {
       try {
         const st = await showtimeService.byId(showtimeId)
         if (!alive) return
+        if (Date.parse(st.startTime) <= Date.now()) throw new Error('Suất chiếu đã bắt đầu. Vui lòng chọn suất khác.')
         const seatsData = await seatService.seatsFor(st.id)
         if (!alive) return
         setShowtime(st)
@@ -72,6 +73,10 @@ function SeatSelection({ showtimeId }: { showtimeId: string }) {
 
   const createBooking = async () => {
     if (!showtime || creating || selected.size === 0) return
+    if (Date.parse(showtime.startTime) <= Date.now()) {
+      setPageError('Suất chiếu đã bắt đầu. Vui lòng chọn suất khác.')
+      return
+    }
     setCreating(true)
     setPageError(null)
     try {
@@ -171,7 +176,7 @@ function SeatSelection({ showtimeId }: { showtimeId: string }) {
               <span className="legend-dot"><i className="seat-sample" /> Còn trống</span>
               <span className="legend-dot"><i className="vip-sample" /> VIP</span>
               <span className="legend-dot"><i className="selected-sample" /> Đang chọn</span>
-              <span className="legend-dot"><i className="booked-sample" /> Đã đặt</span>
+              <span className="legend-dot"><i className="booked-sample" /> Đã giữ / demo</span>
             </div>
           </div>
 <aside className="card summary-panel">

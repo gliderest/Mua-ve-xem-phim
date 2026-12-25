@@ -1,4 +1,6 @@
 import type { MobileBooking } from '../types'
+import { effectiveBookingStatus } from '../../web/src/lib/contract'
+export { vnd } from '../../web/src/lib/contract'
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const uuidPattern = new RegExp('^' + uuid + '$', 'i')
@@ -22,13 +24,11 @@ export function bookingDestination(value: unknown): BookingDestination | undefin
 export const showtimeFormat = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
 })
-export const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
 
 const statusLabel: Record<MobileBooking['status'], string> = {
   PENDING_PAYMENT: 'Chờ thanh toán', PAID: 'Đã thanh toán', EXPIRED: 'Đã hết hạn', CANCELLED: 'Đã hủy',
 }
 
 export function bookingStatus(booking: MobileBooking, now = Date.now()) {
-  return booking.status === 'PENDING_PAYMENT' && Date.parse(booking.expiresAt) <= now
-    ? statusLabel.EXPIRED : statusLabel[booking.status]
+  return statusLabel[effectiveBookingStatus(booking, now)]
 }

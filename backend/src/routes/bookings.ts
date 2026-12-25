@@ -1,11 +1,11 @@
-import { bookedSeats } from '../lib/seats.js'
+import { demoBooked } from '../lib/seats.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { supabaseAdmin } from '../config/supabase.js'
 import { requireAuth } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { AppError } from '../middleware/error.js'
-import { ok, genBookingCode, nowIso } from '../lib/api.js'
+import { ok, genBookingCode } from '../lib/api.js'
 import type { Request } from 'express'
 
 export const bookingRouter = Router()
@@ -24,55 +24,18 @@ bookingRouter.post('/bookings', validate(createSchema), async (req: Request, res
     const { showtimeId, seatIds } = (req as Request & { validated: z.infer<typeof createSchema> }).validated
 
     const { data: st, error: stErr } = await supabaseAdmin
-      .from('showtimes').select('*').eq('id', showtimeId).maybeSingle()
-    if (stErr || !st) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
+      .from('showtimes').select('movie_id,room_id,start_time').eq('id', showtimeId).maybeSingle()
+    if (stErr) throw stErr
+    if (!st) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
+    if (Date.parse(st.start_time) <= Date.now()) throw bookingError('SHOWTIME_STARTED')
+    if (seatIds.some(id => demoBooked(st, id))) throw bookingError('SEAT_UNAVAILABLE')
 
-    const { data: seats, error: seatErr } = await supabaseAdmin
-      .from('seats').select('*').eq('room_id', st.room_id).in('id', seatIds)
-    if (seatErr) throw seatErr
-    if (!seats || seats.length !== seatIds.length) throw new AppError('Một số ghế không hợp lệ.', 400, 'SEAT_NOT_FOUND')
-
-    const taken = await bookedSeats(showtimeId)
-    if (seatIds.some(id => taken.has(id))) {
-      throw new AppError('Một số ghế vừa được đặt. Vui lòng chọn ghế khác.', 409, 'SEAT_UNAVAILABLE')
-    }
-
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
-    const totalPrice = (seats as Array<{ seat_type: string }>).reduce(
-      (sum, s) => sum + (s.seat_type === 'VIP' ? st.price_vip : st.price_standard),
-      0,
-    )
-    const code = genBookingCode()
-
-    const { data: booking, error: bErr } = await supabaseAdmin.from('bookings').insert({
-      booking_code: code,
-      user_id: user.id,
-      showtime_id: showtimeId,
-      total_price: totalPrice,
-      status: 'PENDING_PAYMENT',
-      expires_at: expiresAt,
-    }).select().single()
-    if (bErr) throw bErr
-
-    const seatWrite = await supabaseAdmin.from('booking_seats').insert(
-      (seats as Array<{ id: string; seat_type: string }>).map((s) => ({
-        booking_id: booking.id,
-        seat_id: s.id,
-        price: s.seat_type === 'VIP' ? st.price_vip : st.price_standard,
-      })),
-    )
-
-    if (seatWrite.error) throw seatWrite.error
-    const payment = await supabaseAdmin.from('payments').insert({
-      booking_id: booking.id,
-      amount: totalPrice,
-      provider: 'BANK_TRANSFER',
-      content_code: code,
-      status: 'PENDING',
-    })
-
-    if (payment.error) throw payment.error
-    ok(res, { ...booking, seats: seatIds, expiresAt }, 201)
+    // DB xác nhận ghế thật và ghi cả 3 bảng trong một transaction.
+    const { data: booking, error } = await supabaseAdmin.rpc('reserve_booking', {
+      p_user: user.id, p_showtime: showtimeId, p_seats: seatIds, p_code: genBookingCode(),
+    }).single<{ id: string; expires_at: string }>()
+    if (error) throw bookingError(error.message, error)
+    ok(res, { ...booking, seats: seatIds, expiresAt: booking.expires_at }, 201)
   } catch (e) { next(e) }
 })
 
@@ -114,52 +77,35 @@ bookingRouter.post('/bookings/:id/mock-pay', async (req: Request, res, next) => 
     const user = (req as Request & { user: { id: string; profile?: { role?: string } | null } }).user
     const { data: booking, error: getErr } = await supabaseAdmin
       .from('bookings').select('*').eq('id', req.params.id).maybeSingle()
-    if (getErr || !booking) throw new AppError('Không tìm thấy đặt vé.', 404, 'BOOKING_NOT_FOUND')
+    if (getErr) throw getErr
+    if (!booking) throw new AppError('Không tìm thấy đặt vé.', 404, 'BOOKING_NOT_FOUND')
     if (booking.user_id !== user.id && user.profile?.role !== 'ADMIN') {
       throw new AppError('Không có quyền.', 403, 'FORBIDDEN')
     }
-    if (booking.status === 'PAID') throw new AppError('Vé đã thanh toán.', 400, 'ALREADY_PAID')
-    if (booking.status !== 'PENDING_PAYMENT') throw new AppError('Vé không còn chờ thanh toán.', 400, 'NOT_PENDING')
-    if (!(Date.parse(booking.expires_at) > Date.now())) throw new AppError('Vé đã hết hạn thanh toán.', 400, 'BOOKING_EXPIRED')
-
-    const { data: updated, error: upErr } = await supabaseAdmin
-      .from('bookings').update({ status: 'PAID' }).eq('id', booking.id)
-      .eq('status', 'PENDING_PAYMENT').gt('expires_at', nowIso()).select().maybeSingle()
-    if (upErr) throw upErr
-    if (!updated) throw new AppError('Vé đã thay đổi hoặc hết hạn.', 409, 'NOT_PENDING')
-
-    const payment = await supabaseAdmin
-      .from('payments')
-      .update({ status: 'PAID', paid_at: nowIso() })
-      .eq('booking_id', booking.id)
-      .eq('status', 'PENDING')
-
-    if (payment.error) throw payment.error
+    const { data: updated, error } = await supabaseAdmin.rpc('pay_demo_booking', {
+      p_booking: booking.id,
+    }).single()
+    if (error) throw bookingError(error.message, error)
     ok(res, updated)
   } catch (e) { next(e) }
 })
 
-/* ============================================================
-   SePay webhook — nhận callback ngân hàng (dev: mock, prod: config thật)
-   ============================================================ */
+// Chưa tích hợp xác thực giao dịch ngân hàng thật. Không chấp nhận callback giả.
 export const sepayWebhookRouter = Router()
+sepayWebhookRouter.post('/webhooks/sepay', (_req, _res, next) =>
+  next(new AppError('Chưa hỗ trợ thanh toán ngân hàng thật.', 503, 'PAYMENT_DISABLED')))
 
-sepayWebhookRouter.post('/webhooks/sepay', requireAuth, async (req: Request, res, next) => {
-  try {
-    const payload = req.body ?? {}
-    const content = String(payload?.content ?? payload?.transactionID ?? '')
-    const match = content.match(/CINE(\d{5})/)
-    if (match) {
-      const { data: booking } = await supabaseAdmin
-        .from('bookings').select('*').eq('booking_code', `CINE${match[1]}`).maybeSingle()
-      if (booking && booking.status === 'PENDING_PAYMENT') {
-        await supabaseAdmin.from('bookings').update({ status: 'PAID' }).eq('id', booking.id)
-        await supabaseAdmin
-          .from('payments')
-          .update({ status: 'PAID', paid_at: nowIso(), raw_payload: payload, provider: 'SEPAY' })
-          .eq('booking_id', booking.id)
-      }
-    }
-    res.json({ ok: true })
-  } catch (e) { next(e) }
-})
+const bookingErrors: Record<string, [string, number]> = {
+  SHOWTIME_NOT_FOUND: ['Suất chiếu không tồn tại.', 404],
+  SHOWTIME_STARTED: ['Suất chiếu đã bắt đầu. Vui lòng chọn suất khác.', 400],
+  SEAT_NOT_FOUND: ['Một số ghế không hợp lệ.', 400],
+  SEAT_UNAVAILABLE: ['Một số ghế vừa được đặt. Vui lòng chọn ghế khác.', 409],
+  BOOKING_NOT_FOUND: ['Không tìm thấy đặt vé.', 404],
+  ALREADY_PAID: ['Vé đã thanh toán.', 400],
+  NOT_PENDING: ['Vé không còn chờ thanh toán.', 400],
+  BOOKING_EXPIRED: ['Vé đã hết hạn thanh toán.', 400],
+}
+function bookingError(code: string, cause?: unknown) {
+  const mapped = bookingErrors[code]
+  return mapped ? new AppError(mapped[0], mapped[1], code) : cause ?? new Error(code)
+}
