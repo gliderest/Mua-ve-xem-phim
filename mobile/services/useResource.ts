@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export function useResource<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>()
@@ -17,5 +17,6 @@ export function useResource<T>(load: () => Promise<T>) {
     return () => { active = false }
   }, [load, attempt])
 
-  return { data, setData, loading, error, retry: () => setAttempt(value => value + 1) }
+  const retry = useCallback(() => setAttempt(value => value + 1), [])
+  return { data, setData, loading, error, retry }
 }

@@ -7,6 +7,7 @@ const tokenKey = 'cinega.accessToken'
 
 type Auth = {
   user: MobileUser | null
+  token: string | null
   loading: boolean
   error: string
   retry: () => void
@@ -17,7 +18,7 @@ type Auth = {
 const AuthContext = createContext<Auth | null>(null)
 
 export function AuthProvider({ children }: PropsWithChildren) {
-  const [user, setUser] = useState<MobileUser | null>(null)
+  const [session, setSession] = useState<{ user: MobileUser; token: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -33,7 +34,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const token = await SecureStore.getItemAsync(tokenKey)
         if (!token || !active()) return
         const restored = await api.me(token)
-        if (active()) setUser(restored)
+        if (active()) setSession({ user: restored, token })
       } catch (cause) {
         if (!active()) return
         if (cause instanceof ApiError && cause.status === 401) {
@@ -70,11 +71,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await write
     if (current !== version.current) return
     setLoading(false)
-    setUser(profile)
+    setSession(profile && token ? { user: profile, token } : null)
     setError('')
   }
 
-  return <AuthContext.Provider value={{ user, loading, error, retry, acceptSession: changeSession, logout: () => changeSession(null) }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user: session?.user ?? null, token: session?.token ?? null, loading, error, retry, acceptSession: changeSession, logout: () => changeSession(null) }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

@@ -42,7 +42,11 @@ npx expo export --platform all
 
 Trên điện thoại, mở hai danh mục phim, thử tìm kiếm và lọc, mở một phim theo ID. Kiểm tra lịch chiếu và gửi một bình luận thử để xác nhận bình luận xuất hiện trong danh sách. Gửi liên hệ và kiểm tra bản ghi trong Supabase bằng tài khoản quản trị dự án. Đăng ký bằng email kiểm thử hoặc đăng nhập, đóng hẳn và mở lại app để kiểm tra phiên, rồi đăng xuất. Cuối cùng, tắt mạng và thử tải lại danh sách để kiểm tra thông báo mạng và nút thử lại.
 
-Trang chi tiết hiển thị suất chiếu lưu trong Supabase. Các slot tự sinh do backend trả về không được dùng cho demo. Các API rạp, ghế và lịch sử đã có ở backend. Luồng tạo booking hiện kiểm tra ghế trống rồi ghi booking, ghế và thanh toán bằng các thao tác riêng, nên chưa đưa luồng đặt vé và thanh toán vào mobile.
+## Demo đặt vé
+
+Trên Mobile, mở phim → chọn ngày và rạp → chọn suất chiếu đã lưu hoặc Demo → đăng nhập nếu cần → chọn ghế → xác nhận đặt vé. Nhấn **Xác nhận thanh toán demo** để mở vé điện tử. Mục **Tài khoản → Vé của tôi** cho phép mở lại đơn đang giữ ghế hoặc vé đã thanh toán.
+
+Luồng này dùng chung các API ghế, booking và `mock-pay` với Web. Suất Demo được Backend chuyển thành suất chiếu đã lưu khi mở màn hình chọn ghế, giống Web. Suất đã bắt đầu không thể đặt trên Mobile. Dùng tài khoản và dữ liệu thử cho demo, không chuyển tiền thật. Backend hiện ghi booking, ghế và payment qua các thao tác riêng nên cần giao dịch và ràng buộc ghế trước khi dùng cho đặt vé thật.
 
 Khi demo với backend thật, dùng bản backend cùng phiên bản để app phân biệt lỗi dịch vụ với phiên hết hạn. Phiên hết hạn yêu cầu đăng nhập lại. Nếu đăng ký cần xác nhận email, mở liên kết trong email trước khi đăng nhập.
 
