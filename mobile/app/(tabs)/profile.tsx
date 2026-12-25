@@ -33,6 +33,7 @@ export default function Profile() {
             {auth.user.email ? <Text style={ui.body}>{auth.user.email}</Text> : null}
           </View>
           {error ? <Feedback message={error} kind="error" /> : null}
+          <Button title="Vé của tôi" onPress={() => router.push('/tickets')} disabled={busy} />
           <Button title="Đăng xuất" busy={busy} onPress={logout} secondary />
         </>
       ) : (

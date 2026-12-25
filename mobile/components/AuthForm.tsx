@@ -1,14 +1,21 @@
 import { useState } from 'react'
-import { router, useNavigation } from 'expo-router'
+import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import { Text } from 'react-native'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../services/api'
+import { bookingDestination } from '../services/booking'
 import { ui } from '../theme'
 import { Button, Feedback, Field, LoadState, Page } from './ui'
 
 export function AuthForm({ register = false }: { register?: boolean }) {
   const auth = useAuth()
   const navigation = useNavigation()
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>()
+  const destination = bookingDestination(returnTo)
+  const backTo = () => router.dismissTo(destination ?? '/profile')
+  const switchForm = (pathname: '/login' | '/register') => {
+    router.replace({ pathname, params: destination ? { returnTo: destination } : {} })
+  }
   const [username, setUsername] = useState('')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -35,7 +42,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
       if (!navigation.isFocused()) return
       if (result.accessToken) {
         await auth.acceptSession(result.user, result.accessToken)
-        if (navigation.isFocused()) router.dismissTo('/profile')
+        if (navigation.isFocused()) backTo()
       } else {
         setPassword('')
         setConfirmation(result.message ?? 'Vui lòng xác nhận email để đăng nhập.')
@@ -48,8 +55,8 @@ export function AuthForm({ register = false }: { register?: boolean }) {
   }
 
   if (auth.loading) return <Page><LoadState {...auth} /></Page>
-  if (auth.user) return <Page><Feedback message="Bạn đã đăng nhập." /><Button title="Về tài khoản" onPress={() => router.dismissTo('/profile')} /></Page>
-  if (confirmation) return <Page><Feedback message={confirmation} kind="success" /><Button title="Đến đăng nhập" onPress={() => router.replace('/login')} /></Page>
+  if (auth.user) return <Page><Feedback message="Bạn đã đăng nhập." /><Button title={destination ? 'Tiếp tục đặt vé' : 'Về tài khoản'} onPress={backTo} /></Page>
+  if (confirmation) return <Page><Feedback message={confirmation} kind="success" /><Button title="Đến đăng nhập" onPress={() => switchForm('/login')} /></Page>
 
   return (
     <Page>
@@ -67,7 +74,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
       {error ? <Feedback message={error} kind="error" /> : null}
       <Button title={register ? 'Đăng ký' : 'Đăng nhập'} busy={busy} onPress={submit} />
       <Button title={register ? 'Đã có tài khoản' : 'Tạo tài khoản'} disabled={busy} secondary
-        onPress={() => router.replace(register ? '/login' : '/register')} />
+        onPress={() => switchForm(register ? '/login' : '/register')} />
     </Page>
   )
 }

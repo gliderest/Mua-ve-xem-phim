@@ -1,6 +1,7 @@
-import type { CommentInput, MobileComment, MobileMovie, MobileShowtime } from '../types'
+import type { BookableShowtime, CommentInput, MobileBooking, MobileComment, MobileMovie, MobileSeat, MobileShowtime } from '../types'
 
 import { movieFields, profile, type MovieRow, type SessionRow, type UserRow } from '../../web/src/lib/contract'
+import { isUuid } from './booking'
 
 type ShowtimeRow = {
   id: string
@@ -8,6 +9,16 @@ type ShowtimeRow = {
   start_time: string
   cinema?: { name: string } | null
   room?: { name: string | null } | null
+}
+
+type BookingRow = {
+  id: string
+  booking_code: string
+  total_price: number
+  status: MobileBooking['status']
+  expires_at: string
+  showtime?: (ShowtimeRow & { movie?: { title: string } | null }) | null
+  seats?: { seat?: { row_label: string; seat_number: number } | null }[]
 }
 
 export class ApiError extends Error {
@@ -73,6 +84,26 @@ function mapSession({ user, accessToken, message }: SessionRow) {
   return { user: profile(user), accessToken, message }
 }
 
+function mapShowtime(slot: ShowtimeRow): MobileShowtime {
+  if (typeof slot.start_time !== 'string' || !Number.isFinite(Date.parse(slot.start_time))) {
+    throw new Error('Thời gian chiếu không hợp lệ.')
+  }
+  return { id: slot.id, startTime: slot.start_time, cinema: slot.cinema?.name ?? 'Rạp chiếu', room: slot.room?.name ?? undefined }
+}
+
+function mapBooking(row: BookingRow): MobileBooking {
+  if (!isUuid(row.id) || typeof row.booking_code !== 'string' || !Number.isFinite(row.total_price) ||
+      !Number.isFinite(Date.parse(row.expires_at)) || !['PENDING_PAYMENT', 'PAID', 'EXPIRED', 'CANCELLED'].includes(row.status)) {
+    throw new Error('Thông tin đặt vé không hợp lệ.')
+  }
+  return {
+    id: row.id, bookingCode: row.booking_code, totalPrice: row.total_price, status: row.status, expiresAt: row.expires_at,
+    startTime: row.showtime?.start_time, title: row.showtime?.movie?.title,
+    cinema: row.showtime?.cinema?.name, room: row.showtime?.room?.name ?? undefined,
+    seatLabels: (row.seats ?? []).flatMap(({ seat }) => seat ? [`${seat.row_label}${seat.seat_number}`] : []),
+  }
+}
+
 export const api = {
   movies: async (): Promise<MobileMovie[]> => rows(await request<MovieRow[]>('/movies')).map(movieFields),
   movie: async (id: string) => movieFields(await request<MovieRow>(moviePath(id))),
@@ -81,17 +112,38 @@ export const api = {
     return rows(slots).filter(slot => {
       if (typeof slot?.id !== 'string') throw new Error('Suất chiếu không hợp lệ.')
       return !slot._synthetic && !slot.id.startsWith('syn-')
-    }).map(slot => {
-      if (typeof slot.start_time !== 'string' || !Number.isFinite(Date.parse(slot.start_time))) {
-        throw new Error('Thời gian chiếu không hợp lệ.')
-      }
-      return {
-        id: slot.id,
-        startTime: slot.start_time,
-        cinema: slot.cinema?.name ?? 'Rạp chiếu',
-        room: slot.room?.name ?? undefined,
-      }
-    })
+    }).map(mapShowtime)
+  },
+  async bookingShowtime(id: string): Promise<BookableShowtime> {
+    const slot = await request<ShowtimeRow & { price_standard: number; price_vip: number; movie?: { title: string } }>(`/showtimes/${encodeURIComponent(id)}`)
+    if (slot.id !== id || slot._synthetic || !slot.movie?.title ||
+        !Number.isFinite(slot.price_standard) || !Number.isFinite(slot.price_vip)) {
+      throw new Error('Suất chiếu không khả dụng để đặt vé.')
+    }
+    return { ...mapShowtime(slot), title: slot.movie.title, priceStandard: slot.price_standard, priceVip: slot.price_vip }
+  },
+  async seats(showtimeId: string) {
+    const seats = rows(await request<MobileSeat[]>(`/showtimes/${encodeURIComponent(showtimeId)}/seats`))
+    if (seats.some(seat => !isUuid(seat?.id) || typeof seat.rowLabel !== 'string' || !Number.isInteger(seat.seatNumber) ||
+        !['STANDARD', 'VIP'].includes(seat.seatType) || !['AVAILABLE', 'BOOKED'].includes(seat.status))) {
+      throw new Error('Sơ đồ ghế không hợp lệ.')
+    }
+    return seats
+  },
+  async createBooking(showtimeId: string, seatIds: string[], token: string) {
+    const booking = await request<{ id: string }>('/bookings', { showtimeId, seatIds }, token)
+    if (!isUuid(booking.id)) throw new Error('Mã đặt vé không hợp lệ. Kiểm tra mục Vé của tôi.')
+    return booking.id
+  },
+  async booking(id: string, token: string) {
+    return mapBooking(await request<BookingRow>(`/bookings/${encodeURIComponent(id)}`, undefined, token))
+  },
+  async bookings(token: string) {
+    return rows(await request<BookingRow[]>('/bookings', undefined, token)).map(mapBooking)
+  },
+  async payDemo(id: string, token: string) {
+    const booking = await request<{ id: string; status: string }>(`/bookings/${encodeURIComponent(id)}/mock-pay`, {}, token)
+    if (booking.id !== id || booking.status !== 'PAID') throw new Error('Chưa xác nhận thanh toán demo.')
   },
   comments: async (id: string) => rows(await request<MobileComment[]>(moviePath(id) + '/comments')).map(comment),
   addComment: async (id: string, input: CommentInput) =>

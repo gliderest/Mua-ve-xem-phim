@@ -1,17 +1,15 @@
 import { useCallback } from 'react'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { MessageForm } from '../../components/MessageForm'
 import { Poster, movieStatus } from '../../components/MovieCard'
-import { Feedback, LoadState, Page } from '../../components/ui'
+import { Button, Feedback, LoadState, Page } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { api } from '../../services/api'
+import { isUuid, showtimeFormat } from '../../services/booking'
 import { useResource } from '../../services/useResource'
 import { ui } from '../../theme'
 
-const showtimeFormat = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
-})
 const release = (date?: string) => date?.split('-').reverse().join('/') || 'Chưa cập nhật'
 
 function MovieDetail({ id }: { id: string }) {
@@ -47,6 +45,9 @@ function MovieDetail({ id }: { id: string }) {
               <View style={ui.panel} key={slot.id}>
                 <Text style={ui.label}>{slot.cinema}{slot.room ? ` · ${slot.room}` : ''}</Text>
                 <Text style={ui.muted}>{showtimeFormat.format(new Date(slot.startTime))}</Text>
+                {isUuid(slot.id) && Date.parse(slot.startTime) > Date.now() && (
+                  <Button title="Chọn ghế" onPress={() => router.push({ pathname: '/booking/[id]', params: { id: slot.id } })} secondary />
+                )}
               </View>
             ))}
           </View>
