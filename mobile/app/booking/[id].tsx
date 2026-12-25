@@ -112,7 +112,7 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
               </View>
             ))}
           </ScrollView>
-          <Text style={ui.muted}>Viền vàng: VIP · nền vàng: đang chọn · mờ: đã giữ</Text>
+          <Text style={ui.muted}>Viền vàng: VIP · nền vàng: đang chọn · mờ: đã giữ / demo</Text>
           <View style={ui.panel}>
             <Text style={ui.body}>Ghế: {chosen.map(seat => `${seat.rowLabel}${seat.seatNumber}`).join(', ') || 'Chưa chọn'}</Text>
             <Text style={[ui.label, ui.accent]}>Tạm tính: {vnd.format(total)}</Text>

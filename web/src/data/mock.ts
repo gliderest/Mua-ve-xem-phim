@@ -42,5 +42,4 @@ export const MOCK_AD = {
   hue: 300,
 }
 
-export const formatVND = (amount: number): string =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(amount)
+export { formatVND } from '../lib/contract'

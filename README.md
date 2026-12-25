@@ -48,3 +48,9 @@ Copy `.env.example` → `.env` và điền giá trị thực. Xem `web/.env.exam
 ## CINEGA mobile
 
 Ứng dụng Expo Router chạy trên Android và iOS. Các tab Trang chủ, Phim, Liên hệ và Tài khoản dùng chung REST API Express với web. Xem [hướng dẫn chạy Expo Go và chuẩn bị EAS](./mobile/README.md).
+
+### Cập nhật database cho đặt vé
+
+Sau khi có schema cơ bản, chạy **`backend/src/db/booking-hardening.sql`** trong Supabase SQL Editor một lần trước khi chạy backend mới. Migration không xóa dữ liệu; khóa suất/rạp rồi ghi đơn, ghế và thanh toán theo transaction. Không chạy lại schema.sql trên DB đã có dữ liệu. Migration ngăn trùng suất/ghế từ các request mới; không xóa hoặc tự gộp dữ liệu trùng đã tồn tại.
+
+Ghế demo được tính ổn định theo phim, phòng, giờ và ID ghế (trung bình 23%). Đặt `DEMO_SEATS=false` trong backend/.env để tắt giả lập. Web và Mobile dùng chung trạng thái từ Express. Thanh toán là mô phỏng; webhook ngân hàng thật chưa được bật. Không chuyển tiền thật.

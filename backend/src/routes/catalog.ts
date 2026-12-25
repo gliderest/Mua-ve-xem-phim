@@ -1,4 +1,4 @@
-import { bookedSeats } from '../lib/seats.js'
+import { bookedSeats, demoBooked } from '../lib/seats.js'
 import { movieRow, syncMovies, tmdb, vietnamDate } from '../lib/movies.js'
 import { Router } from 'express'
 import { z } from 'zod'
@@ -96,6 +96,7 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
       ? await supabaseAdmin.from('movies').select('id, status, duration_minutes').eq('tmdb_id', Number(movieId.slice(5))).maybeSingle()
       : await supabaseAdmin.from('movies').select('id, status, duration_minutes').eq('id', movieId).maybeSingle()
     if (movieRes.error) throw movieRes.error
+    if (!movieRes.data && !isTmdbId) throw new AppError('Không tìm thấy phim.', 404, 'MOVIE_NOT_FOUND')
 
     const resolvedMovieId = (movieRes.data as { id?: string } | null)?.id ?? movieId
     const status = (movieRes.data as { status?: string } | null)?.status
@@ -118,7 +119,7 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
 
     const [{ data: cinemas, error: cErr }, { data: rooms, error: roomErr }] = await Promise.all([
       supabaseAdmin.from('cinemas').select('id, name, district').order('name'),
-      supabaseAdmin.from('rooms').select('id, cinema_id, name').order('created_at'),
+      supabaseAdmin.from('rooms').select('id, cinema_id, name').order('created_at').order('id'),
     ])
     if (cErr) throw cErr
     if (roomErr) throw roomErr
@@ -189,7 +190,7 @@ catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
         .from('rooms')
         .select('id')
         .eq('cinema_id', cinemaId)
-        .order('created_at')
+        .order('created_at').order('id')
         .limit(1),
     ])
     if (stErr) throw stErr
@@ -275,31 +276,11 @@ async function ensureSeatsForRoom(roomId: string) {
       seatsPayload.push({ room_id: roomId, row_label: rowLabel, seat_number: num, seat_type: seatType })
     }
   }
-  const { data: inserted, error } = await supabaseAdmin.from('seats').insert(seatsPayload).select('*')
+  const { error } = await supabaseAdmin.from('seats').upsert(seatsPayload, { onConflict: 'room_id,row_label,seat_number', ignoreDuplicates: true })
   if (error) throw error
-  return inserted
-}
-
-async function ensureRoomForCinema(cinemaId: string): Promise<string | null> {
-  const { data: room, error } = await supabaseAdmin
-    .from('rooms')
-    .select('id')
-    .eq('cinema_id', cinemaId)
-    .order('created_at')
-    .limit(1)
-    .maybeSingle()
-  if (error) throw error
-  if (room?.id) return room.id
-
-  const { data: createdRoom, error: roomErr } = await supabaseAdmin
-    .from('rooms')
-    .insert({ cinema_id: cinemaId, name: 'Phòng 1', rows: 9, cols: 13 })
-    .select('id')
-    .single()
-  if (roomErr || !createdRoom?.id) return null
-
-  await ensureSeatsForRoom(createdRoom.id)
-  return createdRoom.id
+  const { data, error: readError } = await supabaseAdmin.from('seats').select('*').eq('room_id', roomId).order('row_label').order('seat_number')
+  if (readError) throw readError
+  return data
 }
 
 async function resolveSyntheticShowtime(rawId: string) {
@@ -307,56 +288,42 @@ async function resolveSyntheticShowtime(rawId: string) {
   if (!m) return null
   const [, rawCinemaId, rawMovieId, date, hhmm] = m
   const startIso = `${date}T${hhmm}:00+07:00`
+  const start = new Date(startIso)
+  if (!Number.isFinite(start.getTime()) || vietnamDate(start) !== date || !DEFAULT_SHOWTIME_SLOTS.includes(hhmm)) return null
+  if (start.getTime() <= Date.now()) throw new AppError('Suất chiếu đã bắt đầu.', 400, 'SHOWTIME_STARTED')
+  if (date > vietnamDate(new Date(Date.now() + 6 * 86400000))) return null
 
   let cinemaId = rawCinemaId
   if (!UUID_RE.test(cinemaId)) {
-    const { data: firstCinema } = await supabaseAdmin.from('cinemas').select('id').order('name').limit(1).maybeSingle()
-    if (!firstCinema?.id) return null
-    cinemaId = firstCinema.id
+    const name = ({ c1: 'CINEGA Landmark 81', c2: 'CINEGA Royal Center', c3: 'CINEGA The Riviera' } as Record<string, string>)[cinemaId]
+    if (!name) return null
+    const { data, error } = await supabaseAdmin.from('cinemas').select('id').eq('name', name).limit(1).maybeSingle()
+    if (error) throw error
+    if (!data) return null
+    cinemaId = data.id
   }
 
   const movie = rawMovieId.startsWith('tmdb-')
     ? await ensureTmdbMovieInDb(Number(rawMovieId.slice(5)))
-    : (await supabaseAdmin.from('movies').select('id, duration_minutes').eq('id', rawMovieId).maybeSingle()).data
+    : await supabaseAdmin.from('movies').select('id, duration_minutes').eq('id', rawMovieId).maybeSingle().then(({ data, error }) => {
+      if (error) throw error
+      return data
+    })
 
   if (!movie?.id) return null
 
-  // Kiểm tra nếu đã có suất chiếu thật trùng rạp + phim + giờ bắt đầu
-  const { data: existing, error: lookupError } = await supabaseAdmin
-    .from('showtimes')
-    .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')
-    .eq('cinema_id', cinemaId)
-    .eq('movie_id', movie.id)
-    .eq('date', date)
-    .gte('start_time', startIso)
-    .lte('start_time', `${date}T${hhmm}:59+07:00`)
-    .limit(1)
-    .maybeSingle()
-  if (lookupError) throw lookupError
-  if (existing) return existing
-
-  const roomId = await ensureRoomForCinema(cinemaId)
-  if (!roomId) return null
-
-  const durationMs = ((movie as { duration_minutes?: number | null }).duration_minutes ?? 120) * 60_000
-  const endIso = new Date(new Date(startIso).getTime() + durationMs).toISOString()
-
-  const { data: created, error } = await supabaseAdmin
-    .from('showtimes')
-    .insert({
-      movie_id: movie.id,
-      cinema_id: cinemaId,
-      room_id: roomId,
-      date,
-      start_time: startIso,
-      end_time: endIso,
-      price_standard: 90000,
-      price_vip: 120000,
-    })
-    .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)')
-    .single()
+  // RPC khóa rạp trong transaction: hai client mở cùng slot chỉ tạo một suất.
+  const { data, error } = await supabaseAdmin.rpc('resolve_demo_showtime', {
+    p_movie: movie.id, p_cinema: cinemaId, p_start: startIso,
+  }).single<{ id: string }>()
+  if (error?.message === 'SHOWTIME_STARTED') throw new AppError('Suất chiếu đã bắt đầu.', 400, 'SHOWTIME_STARTED')
+  if (error?.message === 'SHOWTIME_NOT_FOUND') return null
   if (error) throw error
-  return created
+  if (!data) return null
+  const result = await supabaseAdmin.from('showtimes')
+    .select('*, movie:movies(*), cinema:cinemas(*), room:rooms(*)').eq('id', data.id).single()
+  if (result.error) throw result.error
+  return result.data
 }
 
 catalogRouter.get('/showtimes/:id', async (req: Request, res, next) => {
@@ -382,8 +349,9 @@ catalogRouter.get('/showtimes/:id/seats', async (req: Request, res, next) => {
   try {
     const showtimeId = req.params.id
     const { data: st, error: stErr } = await supabaseAdmin
-      .from('showtimes').select('room_id').eq('id', showtimeId).maybeSingle()
-    if (stErr || !st) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
+      .from('showtimes').select('room_id,movie_id,start_time').eq('id', showtimeId).maybeSingle()
+    if (stErr) throw stErr
+    if (!st) throw new AppError('Suất chiếu không tồn tại.', 404, 'SHOWTIME_NOT_FOUND')
 
     // Ghế trong phòng
     let { data: seats, error: seatErr } = await supabaseAdmin
@@ -399,7 +367,7 @@ catalogRouter.get('/showtimes/:id/seats', async (req: Request, res, next) => {
       rowLabel: s.row_label,
       seatNumber: s.seat_number,
       seatType: s.seat_type,
-      status: bookedSet.has(s.id) ? 'BOOKED' : 'AVAILABLE',
+      status: bookedSet.has(s.id) || demoBooked(st, s.id) ? 'BOOKED' : 'AVAILABLE',
     }))
     ok(res, mapped)
   } catch (e) { next(e) }

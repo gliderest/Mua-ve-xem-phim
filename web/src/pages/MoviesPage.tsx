@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { cinemaService, fillShowtimeSlots, showtimeService } from '@/services/api'
 import { useCatalog } from '@/hooks/useCatalog'
-import { cinemaTime, scheduleDays, scheduleLabel } from '@/lib/time'
+import { scheduleDays, scheduleLabel } from '@/lib/time'
+import { ShowtimeChip } from '@/components/common/ShowtimeChip'
 import { IconSearch } from '@/components/svg/Icons'
 import type { Cinema, Movie, Showtime } from '@/types'
 
@@ -173,7 +174,9 @@ export function MoviesPage() {
                 <MovieRowWithShowtimes
                   key={m.id}
                   movie={m}
-                  showtimes={fillShowtimeSlots(showtimesByMovie.get(m.id) ?? [], m.id, selectedCinema, selectedDate)}
+                  showtimes={scheduleError || m.id.startsWith('tmdb-') || !selectedCinema.includes('-')
+                    ? fillShowtimeSlots(showtimesByMovie.get(m.id) ?? [], m.id, selectedCinema, selectedDate)
+                    : showtimesByMovie.get(m.id) ?? []}
                 />
               ))}
             </div>
@@ -185,9 +188,6 @@ export function MoviesPage() {
 }
 
 function MovieRowWithShowtimes({ movie, showtimes }: { movie: Movie; showtimes: Showtime[] }) {
-  const times = showtimes
-    .map((s) => ({ time: cinemaTime(s.startTime), id: s.id, demo: s.synthetic }))
-
   return (
     <article className="movie-row">
       <Link to={`/movies/${movie.id}`} className="movie-row__poster" aria-label={`Xem phim ${movie.title}`}>
@@ -201,13 +201,9 @@ function MovieRowWithShowtimes({ movie, showtimes }: { movie: Movie; showtimes: 
         <div className="movie-row__meta">
           {movie.genre.slice(0, 2).join(' · ')} · {movie.durationMinutes || 120} phút
         </div>
-        {times.length > 0 ? (
+        {showtimes.length > 0 ? (
           <div className="movie-row__showtimes">
-            {times.map((t) => (
-              <Link key={t.id} to={`/booking/${t.id}`} className="showtime-chip" aria-label={`${movie.title} lúc ${t.time}{t.demo && <small>Demo</small>}`}>
-                {t.time}{t.demo && <small>Demo</small>}
-              </Link>
-            ))}
+            {showtimes.map(st => <ShowtimeChip key={st.id} slot={st} title={movie.title} />)}
           </div>
         ) : movie.status === 'COMING_SOON' ? (
           <span className="badge badge--gold">Sắp chiếu</span>

@@ -1,11 +1,11 @@
-import { cinemaTime, scheduleDays, scheduleLabel } from '@/lib/time'
+import { scheduleDays, scheduleLabel } from '@/lib/time'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { movieService, cinemaService, fillShowtimeSlots } from '@/services/api'
 import { tmdbService } from '@/services/tmdb'
 import { PosterArt } from '@/components/svg/PosterArt'
 import { IconArrowLeft, IconClock, IconPlay, IconCalendar } from '@/components/svg/Icons'
-import { formatVND } from '@/data/mock'
+import { ShowtimeChip } from '@/components/common/ShowtimeChip'
 import type { Cinema, Showtime } from '@/types'
 import { CommentSection } from '@/components/common/CommentSection'
 
@@ -80,10 +80,12 @@ function MovieDetail({ id }: { id: string }) {
       })
     for (const cinema of Object.values(cinemas)) {
       const existing = realByCinema.get(cinema.id) ?? []
-      map.set(cinema.id, movie ? fillShowtimeSlots(existing, movie.id, cinema.id, selectedDate) : existing)
+      const slots = movie && movie.status !== 'ENDED' && (scheduleError || movie.id.startsWith('tmdb-') || !cinema.id.includes('-'))
+        ? fillShowtimeSlots(existing, movie.id, cinema.id, selectedDate) : existing
+      if (slots.length) map.set(cinema.id, slots)
     }
     return map
-  }, [showtimes, cinemas, selectedDate, movie])
+  }, [showtimes, cinemas, selectedDate, movie, scheduleError])
 
   if (loading) {
     return (
@@ -283,16 +285,7 @@ function SectionShowtimes({ groupedByCinema, dates, cinemas, selectedDate, onDat
                     <span className="badge">{cinema?.district}</span>
                   </div>
                   <div className="showtime-chip-list">
-                    {list
-                      .map((st) => {
-                        const time = cinemaTime(st.startTime)
-                        return (
-                          <Link key={st.id} to={`/booking/${st.id}`} className="showtime-chip">
-                            {time}{st.synthetic && <small>Demo</small>}
-                            <small>{formatVND(st.priceStandard)}</small>
-                          </Link>
-                        )
-                      })}
+                    {list.map(st => <ShowtimeChip key={st.id} slot={st} price />)}
                   </div>
                 </article>
               )
