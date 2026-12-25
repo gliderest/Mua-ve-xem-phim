@@ -19,7 +19,7 @@ export function Layout() {
     <>
       <Navbar />
       <main ref={mainRef}>
-        <Outlet />
+        <Outlet key={pathname} />
       </main>
       <Footer />
     </>

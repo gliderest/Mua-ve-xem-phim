@@ -1,41 +1,35 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { cinemaService, movieService, seatService, bookingService, showtimeService } from '@/services/api'
+import { Link, Navigate, useParams } from 'react-router-dom'
+import { seatService, bookingService, showtimeService } from '@/services/api'
 import { formatVND } from '@/data/mock'
 import { IconArrowLeft, IconSeat, IconShield, IconArrowRight } from '@/components/svg/Icons'
-import type { Cinema, Movie, Room, Seat, Showtime } from '@/types'
+import { cinemaTime, cinemaDay } from '@/lib/time'
+import type { Seat } from '@/types'
 
 export function BookingPage() {
   const { showtimeId } = useParams<{ showtimeId: string }>()
-  const navigate = useNavigate()
+  return showtimeId ? <SeatSelection key={showtimeId} showtimeId={showtimeId} /> : null
+}
 
-  const [showtime, setShowtime] = useState<Showtime | null>(null)
-  const [movie, setMovie] = useState<Movie | null>(null)
-  const [cinema, setCinema] = useState<Cinema | null>(null)
-  const [room, setRoom] = useState<Room | null>(null)
+function SeatSelection({ showtimeId }: { showtimeId: string }) {
+  const [showtime, setShowtime] = useState<Awaited<ReturnType<typeof showtimeService.byId>>>()
   const [seats, setSeats] = useState<Seat[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [paymentId, setPaymentId] = useState('')
   const [pageError, setPageError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!showtimeId) return
     let alive = true
     ;(async () => {
       try {
         const st = await showtimeService.byId(showtimeId)
-        const [mv, { cinema, room }, seatsData] = await Promise.all([
-          movieService.byId(st.movieId),
-          cinemaService.room(st.roomId),
-          seatService.seatsFor(st.id, st.roomId),
-        ])
+        if (!alive) return
+        const seatsData = await seatService.seatsFor(st.id)
         if (!alive) return
         setShowtime(st)
-        setMovie(mv)
-        setCinema(cinema)
-        setRoom(room)
         setSeats(seatsData)
       } catch (e) {
         if (alive) setError((e as Error).message)
@@ -77,18 +71,19 @@ export function BookingPage() {
   )
 
   const createBooking = async () => {
-    if (!showtimeId || selected.size === 0) return
+    if (!showtime || creating || selected.size === 0) return
     setCreating(true)
     setPageError(null)
     try {
-      const booking = await bookingService.create(showtime?.id ?? showtimeId, selectedSeats.map((s) => s.id))
-      navigate(`/payment/${booking.id}`)
+      const booking = await bookingService.create(showtime.id, selectedSeats.map((s) => s.id))
+      setPaymentId(booking.id)
     } catch (e) {
       setPageError((e as Error).message)
       setCreating(false)
     }
   }
 
+  if (paymentId) return <Navigate to={`/payment/${paymentId}`} />
   if (loading) {
     return (
       <section className="section">
@@ -99,7 +94,7 @@ export function BookingPage() {
     )
   }
 
-  if (error || !showtime || !movie || !cinema || !room) {
+  if (error || !showtime) {
     return (
       <section className="section">
         <div className="container">
@@ -112,7 +107,7 @@ export function BookingPage() {
     )
   }
 
-  const startTime = new Date(showtime.startTime)
+  const { movie, room, cinema, startTime } = showtime
 
   return (
     <section className="section">
@@ -125,11 +120,12 @@ export function BookingPage() {
           <div>
             <span className="eyebrow">Chọn ghế</span>
             <h1 className="section-title" style={{ marginTop: 'var(--space-3)' }}>
-              {movie.title} <em>· {startTime.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</em>
+              {movie.title} <em>· {cinemaTime(startTime)}</em>
             </h1>
             <p style={{ color: 'var(--text-muted)', marginTop: 'var(--space-2)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className="badge">{cinema.name}</span>
               <span className="badge">{room.name}</span>
+              {showtime.synthetic && <span className="badge">Giờ mẫu · Demo</span>}
               <span className="badge badge--gold">{formatVND(showtime.priceStandard)} / ghế thường</span>
               <span className="badge badge--gold">{formatVND(showtime.priceVip)} / ghế VIP</span>
             </p>
@@ -195,8 +191,8 @@ export function BookingPage() {
             <div className="summary-row">
               <span>Suất</span>
               <strong>
-                {startTime.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}{' '}
-                {startTime.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                {cinemaDay(startTime)}{' '}
+                {cinemaTime(startTime)}
               </strong>
             </div>
             <div className="summary-row">

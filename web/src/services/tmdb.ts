@@ -1,15 +1,15 @@
-import type { Comment, Movie } from '@/types'
+import { cinemaDate } from '@/lib/time'
+import { http } from './http'
+import type { Movie } from '@/types'
 
 /* ============================================================
    TMDB service — phim đang chiếu tại Việt Nam (region=VN)
-   Dùng API key v3 (client-side). Nếu thiếu key, trả null để
-   caller fallback về mock data.
+   Chỉ dùng khóa công khai của client khi đã cấu hình fallback.
    ============================================================ */
 
 const API = 'https://api.themoviedb.org/3'
 const IMG = (import.meta.env.VITE_TMDB_IMAGE_BASE as string) || 'https://image.tmdb.org/t/p'
 const KEY = import.meta.env.VITE_TMDB_API_KEY as string
-const TOKEN = import.meta.env.VITE_TMDB_ACCESS_TOKEN as string
 
 const hasKey = (): boolean => !!KEY && KEY.length > 0 && KEY !== 'CHANGE_ME_YOUR_TMDB_API_KEY'
 
@@ -122,7 +122,7 @@ async function genres(): Promise<Map<number, string>> {
 async function mapMovie(t: TMovie): Promise<Movie> {
   const g = await genres()
   const genre = (t.genre_ids ?? []).slice(0, 3).map((id) => g.get(id) ?? `#${id}`)
-  const isNow = !!t.release_date && t.release_date <= new Date().toISOString().slice(0, 10)
+  const isNow = !!t.release_date && t.release_date <= cinemaDate()
   const title = t.title || t.original_title
   // deterministic hue từ id để tạo poster SVG fallback
   const hue = (t.id * 47) % 360
@@ -132,12 +132,12 @@ async function mapMovie(t: TMovie): Promise<Movie> {
     tmdbId: t.id,
     title: title || t.original_title,
     originalTitle: t.original_title,
-    description: t.overview.trim() || 'Chưa có mô tả từ TMDB.',
+    description: t.overview?.trim() || 'Chưa có mô tả từ TMDB.',
     durationMinutes: t.runtime ?? 120,
     genre,
     director: '',
     cast: [],
-    releaseDate: t.release_date || new Date().toISOString().slice(0, 10),
+    releaseDate: t.release_date || '',
     language: '',
     rated: '',
     status: isNow ? 'NOW_SHOWING' : 'COMING_SOON',
@@ -149,21 +149,6 @@ async function mapMovie(t: TMovie): Promise<Movie> {
     posterUrl: t.poster_path ? `${IMG}/w500${t.poster_path}` : undefined,
     backdropUrl: t.backdrop_path ? `${IMG}/w1280${t.backdrop_path}` : undefined,
   }
-}
-
-interface TReview {
-  id: string
-  author: string
-  content: string
-  created_at: string
-  author_details?: {
-    username?: string
-    rating?: number
-  }
-}
-
-interface TReviewsResponse {
-  results: TReview[]
 }
 
 interface TVideo {
@@ -198,11 +183,7 @@ function pickYoutube(videos: TVideo[]): TVideo | null {
 async function videos(tmdbId: number): Promise<{ youtubeKey: string; type: string } | null> {
   if (!hasKey()) {
     try {
-      const res = await fetch(`/api/tmdb/videos/${tmdbId}`)
-      if (!res.ok) return null
-      const j = (await res.json()) as { data?: { youtubeKey?: string; type?: string } }
-      const d = j?.data
-      return d?.youtubeKey ? { youtubeKey: d.youtubeKey, type: d.type ?? 'Trailer' } : null
+      return await http<{ youtubeKey: string; type: string } | null>('/tmdb/videos/' + tmdbId)
     } catch {
       return null
     }
@@ -268,24 +249,4 @@ export const tmdbService = {
     })
   },
 
-  /** Đánh giá/comment của cộng đồng TMDB cho phim */
-  async reviews(tmdbId: number, limit = 6): Promise<Comment[]> {
-    const data = await fetchJson<TReviewsResponse>(`/movie/${tmdbId}/reviews`)
-    const list = data.results ?? []
-    return list.slice(0, limit).map((r) => ({
-      id: r.id,
-      movieId: `tmdb-${tmdbId}`,
-      name: r.author_details?.username || r.author || 'Khán giả TMDB',
-      email: '',
-      content: r.content.trim(),
-      rating: r.author_details?.rating ? Math.round(r.author_details.rating) : 0,
-      createdAt: r.created_at,
-    }))
-  },
-
-  /** Ảnh poster TMDB */
-  posterUrl(path: string | null, size: 'w342' | 'w500' = 'w500'): string | undefined {
-    if (!path) return undefined
-    return `${IMG}/${size}${path}`
-  },
 }

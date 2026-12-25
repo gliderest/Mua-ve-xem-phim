@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import { BrandText, LogoMark } from '@/components/svg/Brand'
 import { IconClose, IconMenu, IconTicket, IconUser } from '@/components/svg/Icons'

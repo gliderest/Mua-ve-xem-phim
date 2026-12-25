@@ -6,6 +6,7 @@ export function useCountdown(expiresAt?: string) {
 
   useEffect(() => {
     if (!expiresAt) return
+    setRemaining(calc(expiresAt))
     const id = setInterval(() => {
       setRemaining(calc(expiresAt))
     }, 1000)
@@ -18,7 +19,7 @@ export function useCountdown(expiresAt?: string) {
 function calc(expiresAt?: string): { minutes: number; seconds: number; expired: boolean } {
   if (!expiresAt) return { minutes: 0, seconds: 0, expired: true }
   const diff = new Date(expiresAt).getTime() - Date.now()
-  if (diff <= 0) return { minutes: 0, seconds: 0, expired: true }
+  if (!(diff > 0)) return { minutes: 0, seconds: 0, expired: true }
   return {
     minutes: Math.floor(diff / 60000),
     seconds: Math.floor((diff % 60000) / 1000),

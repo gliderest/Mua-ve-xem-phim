@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
-import { cinemaService, movieService, showtimeService } from '@/services/api'
-import { MOCK_CONTACT_MESSAGES, MOCK_ROOMS, formatVND } from '@/data/mock'
+import { cinemaDate, cinemaTime } from '@/lib/time'
+import { adminService, cinemaService, movieService, showtimeService } from '@/services/api'
+import { MOCK_ROOMS, formatVND } from '@/data/mock'
 import { IconEdit, IconTrash, IconChat, IconUser, IconTicket, IconEye, IconClock } from '@/components/svg/Icons'
-import type { AdminStats, Cinema, Comment, ContactMessage, Movie, Showtime } from '@/types'
+import type { AdminStats, Cinema, ContactMessage, Movie, Showtime } from '@/types'
 
 /* ============================================================
    Admin Dashboard — giao diện tự thiết kế, không template.
@@ -57,21 +58,18 @@ export function AdminDashboardPage() {
 
 function AdminStats() {
   const [movies, setMovies] = useState<Movie[]>([])
+  const [stats, setStats] = useState<AdminStats>()
+  const [error, setError] = useState('')
   useEffect(() => {
-    movieService.list().then(setMovies)
+    Promise.all([movieService.list(), adminService.stats()])
+      .then(([rows, counts]) => {
+        setMovies(rows)
+        setStats(counts)
+      })
+      .catch(e => setError(e.message))
   }, [])
-
-  const stats: AdminStats = useMemo(
-    () => ({
-      totalViews: 35821,
-      totalUsers: 523,
-      totalMovies: movies.length,
-      totalBookings: 1245,
-      paidBookings: 987,
-      pendingBookings: 64,
-    }),
-    [movies],
-  )
+  if (error) return <div className="alert alert--error">{error}</div>
+  if (!stats) return <div className="skeleton" style={{ height: 200 }} />
 
   return (
     <div>
@@ -119,7 +117,7 @@ function AdminMovies() {
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
-    movieService.list().then(setMovies).finally(() => setLoading(false))
+    movieService.list().then(setMovies).catch(e => setNotice(e.message)).finally(() => setLoading(false))
   }, [])
 
   const remove = (id: string) => {
@@ -188,41 +186,24 @@ function AdminMovies() {
   )
 }
 function AdminComments() {
-  const [comments, setComments] = useState<Comment[]>([])
+  const [comments, setComments] = useState<Awaited<ReturnType<typeof adminService.comments>>>([])
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
 
-  // Gom review/comment TRỰC TIẾP từ TMDB của các phim đang chiếu
   useEffect(() => {
-    ;(async () => {
-      try {
-        const movies = await movieService.list()
-        const all: Comment[] = []
-        for (const m of movies.slice(0, 4)) {
-          try {
-            const cs = await movieService.comments(m.id)
-            all.push(...cs)
-          } catch {
-            // phim không có review thì bỏ qua
-          }
-        }
-        setComments(all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-      } finally {
-        setLoading(false)
-      }
-    })()
+    adminService.comments().then(setComments).catch(e => setNotice(e.message)).finally(() => setLoading(false))
   }, [])
 
   const remove = (id: string) => {
     setComments((prev) => prev.filter((c) => c.id !== id))
-    setNotice('Đã xóa khỏi danh sách hiển thị. (Backend Phase 2 sẽ xóa vĩnh viễn.)')
+    setNotice('Đã xóa khỏi danh sách hiển thị.')
     setTimeout(() => setNotice(null), 3000)
   }
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-        <h2>Bình luận &amp; đánh giá (TMDB)</h2>
+        <h2>Bình luận &amp; đánh giá</h2>
         <span className="badge">{comments.length} bình luận</span>
       </div>
       {notice && <div className="alert alert--info" style={{ marginBottom: 'var(--space-4)' }}>{notice}</div>}
@@ -261,7 +242,7 @@ function AdminComments() {
                     <tr key={c.id}>
                       <td>
                         <strong>{c.name}</strong>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)' }}>{c.email || 'TMDB'}</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)' }}>{c.title ?? 'CINEGA'}</div>
                       </td>
                       <td>{c.content.slice(0, 120)}{c.content.length > 120 ? '…' : ''}</td>
                       <td>{c.rating > 0 ? '★'.repeat(Math.min(c.rating, 5)) : '—'}</td>
@@ -299,32 +280,28 @@ function AdminShowtimes() {
   const [fMovie, setFMovie] = useState('')
   const [fCinema, setFCinema] = useState('')
   const [fRoom, setFRoom] = useState('')
-  const [fDate, setFDate] = useState(new Date().toISOString().slice(0, 10))
+  const [fDate, setFDate] = useState(cinemaDate())
   const [fTimes, setFTimes] = useState<Set<string>>(new Set())
   const [fStd, setFStd] = useState('90000')
   const [fVip, setFVip] = useState('120000')
 
   const loadAll = async () => {
-    const [m, c] = await Promise.all([movieService.list(), cinemaService.list()])
+    const [m, c, t] = await Promise.all([movieService.list(), cinemaService.list(), showtimeService.all()])
     setMovies(m)
     setCinemas(c)
-    // Nạp suất chiếu mặc định cho phim đang chiếu (để bảng có dữ liệu sẵn)
-    for (const mov of m.filter((x) => x.status === 'NOW_SHOWING').slice(0, 12)) {
-      await showtimeService.byMovie(mov.id)
-    }
-    const t = await showtimeService.all()
     setTimes(t)
   }
 
   useEffect(() => {
-    loadAll().finally(() => setLoading(false))
+    loadAll().catch(e => setNotice(e.message)).finally(() => setLoading(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const rooms = MOCK_ROOMS.filter((r) => r.cinemaId === fCinema)
+  const allRooms = cinemas.flatMap(c => c.roomList ?? MOCK_ROOMS.filter(r => r.cinemaId === c.id))
+  const rooms = allRooms.filter((r) => r.cinemaId === fCinema)
   const titleOf = (id: string) => movies.find((m) => m.id === id)?.title ?? id
   const cinemaOf = (id: string) => cinemas.find((c) => c.id === id)?.name ?? id
-  const roomOf = (id: string) => MOCK_ROOMS.find((r) => r.id === id)?.name ?? id
+  const roomOf = (id: string) => allRooms.find((r) => r.id === id)?.name ?? id
 
   const flash = (msg: string) => {
     setNotice(msg)
@@ -336,7 +313,7 @@ function AdminShowtimes() {
     setFMovie('')
     setFCinema('')
     setFRoom('')
-    setFDate(new Date().toISOString().slice(0, 10))
+    setFDate(cinemaDate())
     setFTimes(new Set())
     setFStd('90000')
     setFVip('120000')
@@ -344,6 +321,7 @@ function AdminShowtimes() {
 
   const toggleTime = (t: string) =>
     setFTimes((prev) => {
+      if (editingId) return new Set([t])
       const next = new Set(prev)
       if (next.has(t)) next.delete(t)
       else next.add(t)
@@ -356,7 +334,7 @@ function AdminShowtimes() {
     setFCinema(st.cinemaId)
     setFRoom(st.roomId)
     setFDate(st.date)
-    const t = new Date(st.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    const t = cinemaTime(st.startTime)
     setFTimes(new Set([t]))
     setFStd(String(st.priceStandard))
     setFVip(String(st.priceVip))
@@ -374,9 +352,8 @@ function AdminShowtimes() {
       const dur = movies.find((m) => m.id === fMovie)?.durationMinutes || 118
       const sortedTimes = [...fTimes].sort()
       for (const time of sortedTimes) {
-        const start = new Date(`${fDate}T${time}:00`)
-        const end = new Date(start)
-        end.setMinutes(end.getMinutes() + dur)
+        const start = new Date(`${fDate}T${time}:00+07:00`)
+        const end = new Date(start.getTime() + dur * 60000)
         const payload = {
           movieId: fMovie,
           cinemaId: fCinema,
@@ -387,11 +364,7 @@ function AdminShowtimes() {
           priceStandard: Number(fStd) || 90000,
           priceVip: Number(fVip) || 120000,
         }
-        if (editingId) {
-          await showtimeService.update(editingId, payload)
-        } else {
-          await showtimeService.add(payload)
-        }
+        await showtimeService.save(payload, editingId)
       }
       flash(editingId ? 'Đã cập nhật suất chiếu.' : `Đã thêm ${sortedTimes.length} suất chiếu.`)
       await loadAll()
@@ -404,13 +377,17 @@ function AdminShowtimes() {
   }
 
   const remove = async (id: string) => {
-    await showtimeService.delete(id)
-    await loadAll()
-    setConfirmDelete(null)
-    flash('Đã xóa suất chiếu.')
+    try {
+      await showtimeService.delete(id)
+      await loadAll()
+      setConfirmDelete(null)
+      flash('Đã xóa suất chiếu.')
+    } catch (e) {
+      flash((e as Error).message)
+    }
   }
 
-  const sorted = times.slice().sort((a, b) => a.startTime.localeCompare(b.startTime))
+  const sorted = times.slice().sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
 
   return (
     <div>
@@ -563,7 +540,7 @@ function ShowtimesTable(props: {
                     <td>{new Date(st.date + 'T00:00:00').toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</td>
                     <td>
                       <span className="badge badge--gold">
-                        {new Date(st.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                        {cinemaTime(st.startTime)}
                       </span>
                     </td>
                     <td>
@@ -595,8 +572,12 @@ function ShowtimesTable(props: {
 }
 
 function AdminContact() {
-  const [messages, setMessages] = useState<ContactMessage[]>(MOCK_CONTACT_MESSAGES)
+  const [messages, setMessages] = useState<ContactMessage[]>([])
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    adminService.messages().then(setMessages).catch(e => setNotice(e.message))
+  }, [])
 
   const resolve = (id: string) => {
     setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, status: 'RESOLVED' as const } : m)))

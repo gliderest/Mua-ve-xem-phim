@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto'
+import type { User } from '@supabase/supabase-js'
 import { Router } from 'express'
 import { z } from 'zod'
-import { supabaseAdmin, supabaseAnon } from '../config/supabase.js'
+import { checkAuthAvailability, createAuthClient, supabaseAdmin, type AuthedUser } from '../config/supabase.js'
 import { requireAuth } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { AppError } from '../middleware/error.js'
@@ -21,46 +23,68 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Nhập mật khẩu.'),
 })
 
-// Người dùng đã có Supabase Auth → tạo profile nếu thiếu
-async function ensureProfile(userId: string, email: string, username: string, fullName?: string) {
-  const { data: existing } = await supabaseAdmin.from('profiles').select('id').eq('id', userId).maybeSingle()
+function findProfile(id: string) {
+  return supabaseAdmin.from('profiles').select('*').eq('id', id).maybeSingle()
+}
+
+// Chỉ gọi với user đã được Supabase xác thực.
+async function ensureProfile(user: User) {
+  const { data: existing, error: readError } = await findProfile(user.id)
+  if (readError) throw readError
   if (existing) return existing
-  const { data, error } = await supabaseAdmin.from('profiles').insert({
-    id: userId,
+
+  const metadata = user.user_metadata
+  const savedUsername = registerSchema.shape.username.safeParse(metadata?.username)
+  const savedName = registerSchema.shape.fullName.safeParse(metadata?.full_name)
+  const username = savedUsername.success ? savedUsername.data : user.email?.split('@')[0].slice(0, 30) || 'user'
+  const row = {
+    id: user.id,
     username,
-    email,
-    full_name: fullName || username,
+    email: user.email ?? null,
+    full_name: (savedName.success && savedName.data) || username,
     role: 'USER',
-  }).select().single()
-  if (error) {
-    // username trùng → thử suffix
-    if (error.code === '23505') {
-      const { data: d2 } = await supabaseAdmin.from('profiles').insert({
-        id: userId,
-        username: `${username}_${Date.now() % 1000}`,
-        email,
-        full_name: fullName || username,
-        role: 'USER',
-      }).select().single()
-      return d2
-    }
-    throw error
   }
-  return data
+  // Bỏ qua xung đột theo id để hai request cùng khôi phục không ghi đè profile.
+  const insert = (name: string) => supabaseAdmin.from('profiles')
+    .upsert({ ...row, username: name }, { onConflict: 'id', ignoreDuplicates: true })
+    .select('*')
+    .maybeSingle()
+  let result = await insert(username)
+  if (result.error?.code === '23505') {
+    result = await insert(`${username.slice(0, 17)}_${randomUUID().replaceAll('-', '').slice(0, 12)}`)
+  }
+  if (result.error) throw result.error
+  if (result.data) return result.data
+
+  const { data: concurrent, error } = await findProfile(user.id)
+  if (error) throw error
+  if (!concurrent) throw new AppError('Không tạo được hồ sơ tài khoản.', 500, 'PROFILE_ERROR')
+  return concurrent
 }
 
 authRouter.post('/register', validate(registerSchema), async (req: Request, res, next) => {
   try {
     const { username, email, password, fullName } = (req as Request & { validated: z.infer<typeof registerSchema> }).validated
-    const { data, error } = await supabaseAdmin.auth.signUp({ email, password })
+    const { data, error } = await createAuthClient().auth.signUp({
+      email, password, options: { data: { username, full_name: fullName || username } },
+    })
+    checkAuthAvailability(error)
     if (error) throw new AppError(error.message, 400, 'AUTH_ERROR')
     if (!data.user) throw new AppError('Không tạo được tài khoản.', 500, 'AUTH_ERROR')
 
-    const profile = await ensureProfile(data.user.id, email, username, fullName)
+    if (!data.session?.access_token) {
+      ok(res, {
+        user: null,
+        accessToken: null,
+        message: 'Nếu có email xác nhận, vui lòng mở liên kết trong email rồi đăng nhập.',
+      }, 201)
+      return
+    }
+
     ok(res, {
-      user: profile,
-      accessToken: data.session?.access_token ?? null,
-      message: data.session ? 'Đăng ký thành công.' : 'Tài khoản đã tạo. Vui lòng xác nhận email.',
+      user: await ensureProfile(data.user),
+      accessToken: data.session.access_token,
+      message: 'Đăng ký thành công.',
     }, 201)
   } catch (e) { next(e) }
 })
@@ -68,20 +92,19 @@ authRouter.post('/register', validate(registerSchema), async (req: Request, res,
 authRouter.post('/login', validate(loginSchema), async (req: Request, res, next) => {
   try {
     const { email, password } = (req as Request & { validated: z.infer<typeof loginSchema> }).validated
-    const { data, error } = await supabaseAnon.auth.signInWithPassword({ email, password })
-    if (error || !data.user) throw new AppError('Email hoặc mật khẩu không đúng.', 401, 'INVALID_CREDENTIALS')
-    const { data: profile } = await supabaseAdmin
-      .from('profiles').select('*').eq('id', data.user.id).maybeSingle()
-    ok(res, { user: profile ?? { id: data.user.id, email }, accessToken: data.session.access_token })
+    const { data, error } = await createAuthClient().auth.signInWithPassword({ email, password })
+    checkAuthAvailability(error)
+    if (error || !data.user || !data.session?.access_token) {
+      throw new AppError('Email hoặc mật khẩu không đúng.', 401, 'INVALID_CREDENTIALS')
+    }
+    ok(res, { user: await ensureProfile(data.user), accessToken: data.session.access_token })
   } catch (e) { next(e) }
 })
 
 authRouter.get('/me', requireAuth, async (req: Request, res, next) => {
   try {
-    const user = (req as Request & { user: { id: string; email?: string; profile?: unknown } }).user
-    const { data: profile } = await supabaseAdmin
-      .from('profiles').select('*').eq('id', user.id).maybeSingle()
-    ok(res, { user: profile ?? { id: user.id, email: user.email } })
+    const user = (req as Request & { user: NonNullable<AuthedUser> }).user
+    ok(res, { user: user.profile ?? await ensureProfile(user) })
   } catch (e) { next(e) }
 })
 

@@ -1,7 +1,15 @@
+import { messageError } from '@/lib/contract'
+import { contact } from '@/services/api'
+import { useAuth } from '@/context/AuthContext'
 import { useState, type FormEvent } from 'react'
 import { IconCheck, IconAlert, IconMapPin } from '@/components/svg/Icons'
 
 export function ContactPage() {
+  const { user } = useAuth()
+  return <ContactForm key={user?.id} />
+}
+
+function ContactForm() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [message, setMessage] = useState('')
@@ -10,18 +18,24 @@ export function ContactPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (status === 'loading') return
+    const invalid = messageError(name.trim(), email.trim(), message.trim(), false)
+    if (invalid) {
+      setError(invalid)
+      setStatus('error')
+      return
+    }
     setStatus('loading')
     setError('')
     try {
-      // Mock API — Phase 2 sẽ gọi POST /api/contact
-      await new Promise((res) => setTimeout(res, 900))
+      await contact(name.trim(), email.trim(), message.trim())
       setStatus('success')
       setName('')
       setEmail('')
       setMessage('')
-    } catch {
+    } catch (e) {
       setStatus('error')
-      setError('Không thể gửi thông điệp. Vui lòng thử lại sau.')
+      setError(e instanceof Error ? e.message : 'Không thể gửi thông điệp. Vui lòng thử lại sau.')
     }
   }
 
@@ -72,16 +86,16 @@ export function ContactPage() {
 
             <div className="field">
               <label htmlFor="ct-name">Họ tên *</label>
-              <input id="ct-name" value={name} onChange={(e) => setName(e.target.value)} required />
+              <input disabled={status === 'loading'} minLength={2} id="ct-name" value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="ct-email">Email *</label>
-              <input id="ct-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              <input disabled={status === 'loading'} id="ct-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="ct-msg">Nội dung *</label>
               <textarea
-                id="ct-msg"
+                disabled={status === 'loading'} minLength={5} id="ct-msg"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Viết thông điệp của bạn..."

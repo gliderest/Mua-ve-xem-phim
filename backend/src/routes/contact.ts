@@ -8,9 +8,9 @@ import type { Request } from 'express'
 export const contactRouter = Router()
 
 const contactSchema = z.object({
-  name: z.string().min(2, 'Nhập tên của bạn.'),
+  name: z.string().trim().min(2, 'Nhập tên của bạn.'),
   email: z.string().email('Email không hợp lệ.'),
-  message: z.string().min(5, 'Nội dung quá ngắn.'),
+  message: z.string().trim().min(5, 'Nội dung quá ngắn.'),
 })
 
 contactRouter.post('/contact', validate(contactSchema), async (req: Request, res, next) => {

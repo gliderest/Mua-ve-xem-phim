@@ -1,10 +1,19 @@
+import { messageError } from '@/lib/contract'
 import { useEffect, useState } from 'react'
+import { useAuth } from '@/context/AuthContext'
 import { movieService } from '@/services/api'
 import { RatingStars } from '@/components/common/RatingStars'
 import { IconCheck } from '@/components/svg/Icons'
 
-/** Bình luận lấy trực tiếp từ TMDB reviews. Form gửi sẽ bật khi có backend (Phase 2). */
 export function CommentSection({ movieId }: { movieId: string }) {
+  const { user } = useAuth()
+  if (movieId.startsWith('tmdb-')) {
+    return <div className="state-empty">Phim chưa có trong hệ thống để nhận bình luận.</div>
+  }
+  return <MovieComments key={movieId + ':' + user?.id} movieId={movieId} />
+}
+
+function MovieComments({ movieId }: { movieId: string }) {
   const [comments, setComments] = useState<Awaited<ReturnType<typeof movieService.comments>>>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -14,27 +23,42 @@ export function CommentSection({ movieId }: { movieId: string }) {
   const [content, setContent] = useState('')
   const [submitted, setSubmitted] = useState(false)
 
-  const load = () => {
-    setLoading(true)
-    movieService
-      .comments(movieId)
-      .then(setComments)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false))
-  }
+  const [rating, setRating] = useState(5)
+  const [sending, setSending] = useState(false)
 
-  useEffect(load, [movieId])
+  useEffect(() => {
+    let active = true
+    movieService.comments(movieId)
+      .then(rows => { if (active) setComments(rows) })
+      .catch(e => { if (active) setError(e.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [movieId])
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (name.trim().length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) || content.trim().length < 4) {
-      return
+    if (loading || sending) return
+    setSubmitted(false)
+    const invalid = messageError(name.trim(), email.trim(), content.trim(), true)
+    if (invalid) return setError(invalid)
+    setSending(true)
+    setError(null)
+    try {
+      const saved = await movieService.comment(movieId, {
+        name: name.trim(), email: email.trim(), content: content.trim(), rating,
+      })
+      if (saved.movieId !== movieId || !saved.id) throw new Error('Bình luận không khớp với phim.')
+      setComments(rows => [saved, ...rows.filter(c => c.id !== saved.id)])
+      setSubmitted(true)
+      setName('')
+      setEmail('')
+      setContent('')
+      setRating(5)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setSending(false)
     }
-    // Chưa có backend để lưu bình luận (Phase 2) — ghi nhận mong muốn gửi.
-    setSubmitted(true)
-    setName('')
-    setEmail('')
-    setContent('')
   }
 
   return (
@@ -53,7 +77,7 @@ export function CommentSection({ movieId }: { movieId: string }) {
           <div className="comment-list">
             {loading ? (
               Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton" style={{ height: 100 }} />)
-            ) : comments.length === 0 ? (
+            ) : error && !comments.length ? null : comments.length === 0 ? (
               <div className="state-empty">Chưa có bình luận nào. Hãy là người đầu tiên!</div>
             ) : (
               comments.map((c) => (
@@ -78,22 +102,23 @@ export function CommentSection({ movieId }: { movieId: string }) {
             <h3 style={{ marginBottom: 'var(--space-4)' }}>Để lại nhận xét</h3>
             {submitted && (
               <div className="alert alert--success" style={{ marginBottom: 'var(--space-4)' }}>
-                <IconCheck size={20} /> Đã nhận ghi nhận của bạn. Bình luận &amp; đánh giá hệ thống CINEGA sẽ được lưu khi backend hoàn thiện (Phase 2).
+                <IconCheck size={20} /> Đã nhận bình luận của bạn.
               </div>
             )}
             <div className="field">
               <label htmlFor="c-name">Tên của bạn *</label>
-              <input id="c-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Nguyễn Văn A" required />
+              <input minLength={2} disabled={sending} id="c-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="VD: Nguyễn Văn A" required />
             </div>
             <div className="field">
               <label htmlFor="c-email">Email *</label>
-              <input id="c-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" required />
+              <input disabled={sending} id="c-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" required />
             </div>
             <div className="field">
               <label htmlFor="c-content">Nội dung *</label>
-              <textarea id="c-content" value={content} onChange={(e) => setContent(e.target.value)} placeholder="Cảm nhận của bạn về bộ phim..." required />
+              <textarea minLength={4} disabled={sending} id="c-content" value={content} onChange={(e) => setContent(e.target.value)} placeholder="Cảm nhận của bạn về bộ phim..." required />
             </div>
-            <button type="submit" className="btn btn--gold btn--block">
+            <RatingStars interactive={!sending} value={rating} onSelect={setRating} />
+            <button disabled={loading || sending} type="submit" className="btn btn--gold btn--block">
               Gửi bình luận
             </button>
           </form>

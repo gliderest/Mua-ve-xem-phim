@@ -4,11 +4,12 @@ import { useAuth } from '@/context/AuthContext'
 import { IconAlert, IconUser } from '@/components/svg/Icons'
 
 export function RegisterPage() {
-  const { register } = useAuth()
+  const { register, loading: restoring } = useAuth()
   const navigate = useNavigate()
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -16,17 +17,25 @@ export function RegisterPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
+    setConfirmation('')
+    if (username.trim().length < 3) return setError('Tên đăng nhập cần ít nhất 3 ký tự.')
     if (password !== confirm) {
       setError('Mật khẩu xác nhận không khớp.')
       return
     }
-    if (password.length < 3) {
-      setError('Mật khẩu phải có ít nhất 3 ký tự.')
+    if (password.length < 6) {
+      setError('Mật khẩu phải có ít nhất 6 ký tự.')
       return
     }
     setLoading(true)
     try {
-      await register(username, email, password)
+      const message = await register(username.trim(), email.trim(), password)
+      if (message) {
+        setPassword('')
+        setConfirm('')
+        setConfirmation(message)
+        return
+      }
       navigate('/', { replace: true })
     } catch (err) {
       setError((err as Error).message)
@@ -44,6 +53,7 @@ export function RegisterPage() {
           </h1>
           <p className="auth-card__sub">Đặt vé nhanh hơn, lưu vé điện tử ngay trong tài khoản.</p>
 
+          {confirmation && <div className="alert alert--success">{confirmation}</div>}
           {error && (
             <div className="alert alert--error" style={{ marginBottom: 'var(--space-4)' }}>
               <IconAlert size={20} /> {error}
@@ -52,7 +62,7 @@ export function RegisterPage() {
 
           <div className="field">
             <label htmlFor="r-username">Tên đăng nhập</label>
-            <input id="r-username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="VD: meomeo123" autoComplete="username" required />
+            <input id="r-username" maxLength={30} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="VD: meomeo123" autoComplete="username" required />
           </div>
           <div className="field">
             <label htmlFor="r-email">Email</label>
@@ -67,7 +77,7 @@ export function RegisterPage() {
             <input id="r-confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
           </div>
 
-          <button className="btn btn--gold btn--block btn--lg" disabled={loading}>
+          <button className="btn btn--gold btn--block btn--lg" disabled={loading || restoring}>
             <IconUser size={20} />
             {loading ? 'Đang tạo tài khoản...' : 'Đăng ký'}
           </button>

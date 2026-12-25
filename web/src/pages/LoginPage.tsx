@@ -4,7 +4,7 @@ import { useAuth } from '@/context/AuthContext'
 import { IconAlert, IconUser } from '@/components/svg/Icons'
 
 export function LoginPage() {
-  const { login } = useAuth()
+  const { login, loading: restoring } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -16,7 +16,7 @@ export function LoginPage() {
     setError(null)
     setLoading(true)
     try {
-      const user = await login(email, password)
+      const user = await login(email.trim(), password)
       navigate(user.role === 'ADMIN' ? '/admin' : '/', { replace: true })
     } catch (err) {
       setError((err as Error).message)
@@ -59,13 +59,13 @@ export function LoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Nhập ít nhất 3 ký tự (demo)"
+              placeholder="Nhập mật khẩu"
               autoComplete="current-password"
               required
             />
           </div>
 
-          <button className="btn btn--gold btn--block btn--lg" disabled={loading}>
+          <button className="btn btn--gold btn--block btn--lg" disabled={loading || restoring}>
             <IconUser size={20} />
             {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
