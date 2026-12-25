@@ -35,7 +35,6 @@ CLI có thể yêu cầu đăng nhập Expo để tạo tunnel. Tunnel chỉ chu
 
 ```bash
 npm run typecheck -w mobile
-node --import tsx --test mobile/tests/api.test.ts
 cd mobile
 npx expo install --check
 npx expo export --platform all
@@ -45,7 +44,7 @@ Trên điện thoại, mở hai danh mục phim, thử tìm kiếm và lọc, m�
 
 Trang chi tiết hiển thị suất chiếu lưu trong Supabase. Các slot tự sinh do backend trả về không được dùng cho demo. Các API rạp, ghế và lịch sử đã có ở backend. Luồng tạo booking hiện kiểm tra ghế trống rồi ghi booking, ghế và thanh toán bằng các thao tác riêng, nên chưa đưa luồng đặt vé và thanh toán vào mobile.
 
-Bài test API dùng phản hồi mô phỏng và chạy từ thư mục gốc. Khi demo với backend thật, dùng bản backend cùng phiên bản để app phân biệt lỗi dịch vụ với phiên hết hạn. Phiên hết hạn yêu cầu đăng nhập lại. Nếu đăng ký cần xác nhận email, mở liên kết trong email trước khi đăng nhập.
+Khi demo với backend thật, dùng bản backend cùng phiên bản để app phân biệt lỗi dịch vụ với phiên hết hạn. Phiên hết hạn yêu cầu đăng nhập lại. Nếu đăng ký cần xác nhận email, mở liên kết trong email trước khi đăng nhập.
 
 ## Phân phối tùy chọn bằng EAS
 
