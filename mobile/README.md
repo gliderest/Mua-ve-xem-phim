@@ -46,7 +46,7 @@ Trên điện thoại, mở hai danh mục phim, thử tìm kiếm và lọc, m�
 
 Trên Mobile, mở phim → chọn ngày và rạp → chọn suất chiếu đã lưu hoặc Demo → đăng nhập nếu cần → chọn ghế → xác nhận đặt vé. Nhấn **Xác nhận thanh toán demo** để mở vé điện tử. Mục **Tài khoản → Vé của tôi** cho phép mở lại đơn đang giữ ghế hoặc vé đã thanh toán.
 
-Luồng này dùng chung các API ghế, booking và `mock-pay` với Web. Suất Demo được Backend chuyển thành suất chiếu đã lưu khi mở màn hình chọn ghế, giống Web. Suất đã bắt đầu không thể đặt trên Mobile. Dùng tài khoản và dữ liệu thử cho demo, không chuyển tiền thật. Backend dùng ghế mô phỏng cố định (tắt bằng DEMO_SEATS=false). Chạy migration booking-hardening.sql trong Supabase trước khi chạy phiên bản mới; booking/ghế/payment được ghi trong một transaction. Thanh toán vẫn chỉ là demo.
+Luồng này dùng chung các API ghế, booking và `mock-pay` với Web. Giờ chiếu demo khác nhau theo phim, ngày, rạp và cố định khi tải lại. Suất Demo được Backend chuyển thành suất chiếu đã lưu khi mở màn hình chọn ghế, giống Web. Suất đã bắt đầu không thể đặt trên Mobile. Dùng tài khoản và dữ liệu thử cho demo, không chuyển tiền thật. Backend dùng ghế mô phỏng cố định (tắt bằng DEMO_SEATS=false). Chạy migration booking-hardening.sql trong Supabase trước khi chạy phiên bản mới; booking/ghế/payment được ghi trong một transaction. Thanh toán vẫn chỉ là demo.
 
 Khi demo với backend thật, dùng bản backend cùng phiên bản để app phân biệt lỗi dịch vụ với phiên hết hạn. Phiên hết hạn yêu cầu đăng nhập lại. Nếu đăng ký cần xác nhận email, mở liên kết trong email trước khi đăng nhập.
 

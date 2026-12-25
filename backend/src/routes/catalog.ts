@@ -1,3 +1,4 @@
+import { demoHours } from '../lib/showtimes.js'
 import { bookedSeats, demoBooked } from '../lib/seats.js'
 import { movieRow, syncMovies, tmdb, vietnamDate } from '../lib/movies.js'
 import { Router } from 'express'
@@ -61,7 +62,8 @@ function vietnamTime(iso: string) {
   })
 }
 
-const DEFAULT_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15']
+// Chấp nhận cả ID lịch demo cũ đang được cache trên client.
+const LEGACY_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15']
 
 function demoSlot(movie: string, cinema: string, room: string | null, date: string, time: string) {
   const start = date + 'T' + time + ':00+07:00'
@@ -106,7 +108,7 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
           .from('showtimes')
           .select('*, cinema:cinemas(name, district), room:rooms(name)')
           .eq('movie_id', resolvedMovieId)
-          .gte('start_time', new Date().toISOString())
+          .gte('date', vietnamDate())
           .order('start_time', { ascending: true })
       : null
     if (realShowtimes?.error) throw realShowtimes.error
@@ -124,19 +126,13 @@ catalogRouter.get('/movies/:id/showtimes', async (req: Request, res, next) => {
     if (cErr) throw cErr
     if (roomErr) throw roomErr
 
-    const existingSlotKeys = new Set<string>()
-    for (const s of real as Array<{ cinema_id: string; date: string; start_time: string }>) {
-      const hhmm = vietnamTime(s.start_time)
-      existingSlotKeys.add(`${s.cinema_id}|${s.date}|${hhmm}`)
-    }
-
     const synthetic = []
     for (let d = 0; d < 7; d++) {
       const date = vietnamDate(new Date(Date.now() + d * 86400000))
       for (const c of cinemas ?? []) {
         const room = (rooms ?? []).find((r: { cinema_id: string }) => r.cinema_id === c.id)
-        for (const t of DEFAULT_SHOWTIME_SLOTS) {
-          if (existingSlotKeys.has(`${c.id}|${date}|${t}`)) continue
+        const existing = real.filter(s => s.cinema_id === c.id && s.date === date).map(s => vietnamTime(s.start_time))
+        for (const t of demoHours(resolvedMovieId, c.id, date, existing)) {
           synthetic.push({
             ...demoSlot(resolvedMovieId, c.id, room?.id ?? null, date, t),
             cinema: { name: c.name, district: c.district ?? '' },
@@ -198,14 +194,10 @@ catalogRouter.get('/cinemas/:id/showtimes', async (req: Request, res, next) => {
     if (roomErr) throw roomErr
 
     const fallbackRoomId = rooms?.[0]?.id ?? null
-    const existingKeys = new Set(
-      (existing ?? []).map(s => `${s.movie_id}|${vietnamTime(s.start_time)}`),
-    )
-
     const synthetic = []
     for (const mv of activeMovies ?? []) {
-      for (const t of DEFAULT_SHOWTIME_SLOTS) {
-        if (existingKeys.has(`${mv.id}|${t}`)) continue
+      const hours = (existing ?? []).filter(s => s.movie_id === mv.id).map(s => vietnamTime(s.start_time))
+      for (const t of demoHours(mv.id, cinemaId, date, hours)) {
         synthetic.push({
           ...demoSlot(mv.id, cinemaId, fallbackRoomId, date, t),
           movie: mv,
@@ -289,7 +281,8 @@ async function resolveSyntheticShowtime(rawId: string) {
   const [, rawCinemaId, rawMovieId, date, hhmm] = m
   const startIso = `${date}T${hhmm}:00+07:00`
   const start = new Date(startIso)
-  if (!Number.isFinite(start.getTime()) || vietnamDate(start) !== date || !DEFAULT_SHOWTIME_SLOTS.includes(hhmm)) return null
+  if (!Number.isFinite(start.getTime()) || vietnamDate(start) !== date ||
+      ![...demoHours(rawMovieId, rawCinemaId, date), ...LEGACY_SHOWTIME_SLOTS].includes(hhmm)) return null
   if (start.getTime() <= Date.now()) throw new AppError('Suất chiếu đã bắt đầu.', 400, 'SHOWTIME_STARTED')
   if (date > vietnamDate(new Date(Date.now() + 6 * 86400000))) return null
 

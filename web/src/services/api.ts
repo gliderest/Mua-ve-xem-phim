@@ -1,3 +1,4 @@
+import { demoHours } from '../../../backend/src/lib/showtimes'
 import type { Booking, Cinema, Comment, Movie, Seat, Showtime, AdminStats, ContactMessage } from '@/types'
 import { profile, movieFields, type MovieRow, type UserRow, type SessionRow } from '@/lib/contract'
 import { cinemaTime } from '@/lib/time'
@@ -213,19 +214,16 @@ export const cinemaService = {
   },
 }
 
-const DEFAULT_SHOWTIME_SLOTS = ['09:30', '12:30', '15:30', '18:30', '21:15'] as const
-
-/** Bổ sung đủ 5 khung giờ chuẩn cho cặp (movieId, cinemaId, date) nếu backend chưa có suất thật. */
+/** Fallback lịch demo khi không tải được từ backend. */
 export function fillShowtimeSlots(
   existing: Showtime[],
   movieId: string,
   cinemaId: string,
   date: string,
 ): Showtime[] {
-  const seen = new Set(existing.map(s => cinemaTime(s.startTime)))
+  const seen = existing.map(s => cinemaTime(s.startTime))
   const merged = [...existing]
-  for (const t of DEFAULT_SHOWTIME_SLOTS) {
-    if (seen.has(t)) continue
+  for (const t of demoHours(movieId, cinemaId, date, seen)) {
     merged.push({
       id: `syn-${cinemaId}-${movieId}-${date}-${t}`,
       synthetic: true,
@@ -294,13 +292,22 @@ export const adminService = {
     }>('/admin/stats')
     return { ...data, totalUsers: data.users, totalMovies: data.movies, totalBookings: data.bookings }
   },
+  async deleteMovie(id: string) {
+    await http<void>(`/admin/movies/${id}`, 'DELETE')
+    moviesCache = null
+  },
   async comments() {
     const rows = await http<Array<RowComment & { movie?: { title: string } }>>('/admin/comments')
     return rows.map(row => ({ ...mapComment(row), title: row.movie?.title }))
   },
+  deleteComment: (id: string) => http<void>(`/admin/comments/${id}`, 'DELETE'),
   async messages(): Promise<ContactMessage[]> {
     const rows = await http<Array<Omit<ContactMessage, 'createdAt'> & { created_at: string }>>('/admin/contact')
     return rows.map(row => ({ ...row, createdAt: row.created_at }))
+  },
+  async updateContactStatus(id: string, status: ContactMessage['status']): Promise<ContactMessage> {
+    const row = await http<Omit<ContactMessage, 'createdAt'> & { created_at: string }>(`/admin/contact/${id}`, 'PUT', { status })
+    return { ...row, createdAt: row.created_at }
   },
 }
 
