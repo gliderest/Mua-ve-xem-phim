@@ -294,13 +294,22 @@ export const adminService = {
     }>('/admin/stats')
     return { ...data, totalUsers: data.users, totalMovies: data.movies, totalBookings: data.bookings }
   },
+  async deleteMovie(id: string) {
+    await http<void>(`/admin/movies/${id}`, 'DELETE')
+    moviesCache = null
+  },
   async comments() {
     const rows = await http<Array<RowComment & { movie?: { title: string } }>>('/admin/comments')
     return rows.map(row => ({ ...mapComment(row), title: row.movie?.title }))
   },
+  deleteComment: (id: string) => http<void>(`/admin/comments/${id}`, 'DELETE'),
   async messages(): Promise<ContactMessage[]> {
     const rows = await http<Array<Omit<ContactMessage, 'createdAt'> & { created_at: string }>>('/admin/contact')
     return rows.map(row => ({ ...row, createdAt: row.created_at }))
+  },
+  async updateContactStatus(id: string, status: ContactMessage['status']): Promise<ContactMessage> {
+    const row = await http<Omit<ContactMessage, 'createdAt'> & { created_at: string }>(`/admin/contact/${id}`, 'PUT', { status })
+    return { ...row, createdAt: row.created_at }
   },
 }
 
