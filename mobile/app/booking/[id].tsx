@@ -4,14 +4,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { BookingAccess, type BookingRequest } from '../../components/BookingAccess'
 import { Button, Feedback, LoadState, Page } from '../../components/ui'
 import { api, ApiError } from '../../services/api'
-import { isUuid, showtimeFormat, vnd } from '../../services/booking'
+import { isShowtimeId, showtimeFormat, vnd } from '../../services/booking'
 import { useResource } from '../../services/useResource'
 import { colors, ui } from '../../theme'
 import type { MobileSeat } from '../../types'
 
 export default function BookingRoute() {
   const { id: param } = useLocalSearchParams<{ id: string }>()
-  if (!isUuid(param)) return <Page><Feedback message="Suất chiếu không hợp lệ." kind="error" /></Page>
+  if (!isShowtimeId(param)) return <Page><Feedback message="Suất chiếu không hợp lệ." kind="error" /></Page>
   const id = param.toLowerCase()
   return (
     <BookingAccess returnTo={`/booking/${id}`}>
@@ -24,7 +24,7 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
   const navigation = useNavigation()
   const resource = useResource(useCallback(async () => {
     const showtime = await api.bookingShowtime(id)
-    const seats = Date.parse(showtime.startTime) > Date.now() ? await api.seats(id) : []
+    const seats = Date.parse(showtime.startTime) > Date.now() ? await api.seats(showtime.id) : []
     return { showtime, seats }
   }, [id]))
   const [selected, setSelected] = useState<string[]>([])
@@ -64,7 +64,7 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
     setBusy(true)
     setError('')
     try {
-      const bookingId = await request(token => api.createBooking(id, chosen.map(seat => seat.id), token))
+      const bookingId = await request(token => api.createBooking(showtime.id, chosen.map(seat => seat.id), token))
       setCreatedId(bookingId)
       if (mounted.current && navigation.isFocused()) openTicket(bookingId)
     } catch (cause) {
@@ -84,7 +84,7 @@ function SeatSelection({ id, request }: { id: string; request: BookingRequest })
       <View style={ui.panel}>
         <Text style={ui.heading}>{showtime.title}</Text>
         <Text style={ui.body}>{showtime.cinema}{showtime.room ? ` · ${showtime.room}` : ''}</Text>
-        <Text style={ui.muted}>{showtimeFormat.format(new Date(showtime.startTime))}</Text>
+        <Text style={ui.muted}>{showtimeFormat.format(new Date(showtime.startTime))}{showtime.synthetic ? ' · Demo' : ''}</Text>
       </View>
       {Date.parse(showtime.startTime) <= Date.now() ? <Feedback message="Suất chiếu đã bắt đầu." /> : !seats.length ? (
         <Feedback message="Phòng chiếu chưa có sơ đồ ghế." />

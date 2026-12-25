@@ -1,12 +1,13 @@
 import type { BookableShowtime, CommentInput, MobileBooking, MobileComment, MobileMovie, MobileSeat, MobileShowtime } from '../types'
 
 import { movieFields, profile, type MovieRow, type SessionRow, type UserRow } from '../../web/src/lib/contract'
-import { isUuid } from './booking'
+import { isShowtimeId, isUuid } from './booking'
 
 type ShowtimeRow = {
   id: string
   _synthetic?: boolean
   start_time: string
+  price_standard: number
   cinema?: { name: string } | null
   room?: { name: string | null } | null
 }
@@ -85,10 +86,11 @@ function mapSession({ user, accessToken, message }: SessionRow) {
 }
 
 function mapShowtime(slot: ShowtimeRow): MobileShowtime {
-  if (typeof slot.start_time !== 'string' || !Number.isFinite(Date.parse(slot.start_time))) {
-    throw new Error('Thời gian chiếu không hợp lệ.')
+  if (!isShowtimeId(slot?.id) || typeof slot.start_time !== 'string' || !Number.isFinite(Date.parse(slot.start_time)) || !Number.isFinite(slot.price_standard)) {
+    throw new Error('Suất chiếu không hợp lệ.')
   }
-  return { id: slot.id, startTime: slot.start_time, cinema: slot.cinema?.name ?? 'Rạp chiếu', room: slot.room?.name ?? undefined }
+  return { id: slot.id, startTime: slot.start_time, cinema: slot.cinema?.name ?? 'Rạp chiếu', room: slot.room?.name ?? undefined,
+    priceStandard: slot.price_standard, synthetic: !!slot._synthetic || slot.id.startsWith('syn-') }
 }
 
 function mapBooking(row: BookingRow): MobileBooking {
@@ -109,18 +111,15 @@ export const api = {
   movie: async (id: string) => movieFields(await request<MovieRow>(moviePath(id))),
   async showtimes(id: string): Promise<MobileShowtime[]> {
     const slots = await request<ShowtimeRow[]>(moviePath(id) + '/showtimes')
-    return rows(slots).filter(slot => {
-      if (typeof slot?.id !== 'string') throw new Error('Suất chiếu không hợp lệ.')
-      return !slot._synthetic && !slot.id.startsWith('syn-')
-    }).map(mapShowtime)
+    return rows(slots).map(mapShowtime)
   },
   async bookingShowtime(id: string): Promise<BookableShowtime> {
-    const slot = await request<ShowtimeRow & { price_standard: number; price_vip: number; movie?: { title: string } }>(`/showtimes/${encodeURIComponent(id)}`)
-    if (slot.id !== id || slot._synthetic || !slot.movie?.title ||
-        !Number.isFinite(slot.price_standard) || !Number.isFinite(slot.price_vip)) {
+    const slot = await request<ShowtimeRow & { price_vip: number; movie?: { title: string } }>(`/showtimes/${encodeURIComponent(id)}`)
+    if (!isUuid(slot?.id) || (isUuid(id) ? slot.id !== id : !slot._synthetic) ||
+        !slot.movie?.title || !Number.isFinite(slot.price_vip)) {
       throw new Error('Suất chiếu không khả dụng để đặt vé.')
     }
-    return { ...mapShowtime(slot), title: slot.movie.title, priceStandard: slot.price_standard, priceVip: slot.price_vip }
+    return { ...mapShowtime(slot), title: slot.movie.title, priceVip: slot.price_vip }
   },
   async seats(showtimeId: string) {
     const seats = rows(await request<MobileSeat[]>(`/showtimes/${encodeURIComponent(showtimeId)}/seats`))

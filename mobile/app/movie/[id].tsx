@@ -1,12 +1,14 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { MessageForm } from '../../components/MessageForm'
 import { Poster, movieStatus } from '../../components/MovieCard'
 import { Button, Feedback, LoadState, Page } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
 import { api } from '../../services/api'
-import { isUuid, showtimeFormat } from '../../services/booking'
+import { vnd } from '../../services/booking'
+import { cinemaDate, cinemaTime, scheduleDays, scheduleLabel } from '../../../web/src/lib/time'
+import type { MobileShowtime } from '../../types'
 import { useResource } from '../../services/useResource'
 import { ui } from '../../theme'
 
@@ -40,16 +42,7 @@ function MovieDetail({ id }: { id: string }) {
           <View style={ui.stack}>
             <Text accessibilityRole="header" style={ui.heading}>Suất chiếu</Text>
             <LoadState {...showtimes} />
-            {!showtimes.loading && !showtimes.error && !showtimes.data?.length && <Feedback message="Chưa có suất chiếu đã lưu." />}
-            {!showtimes.error && showtimes.data?.map(slot => (
-              <View style={ui.panel} key={slot.id}>
-                <Text style={ui.label}>{slot.cinema}{slot.room ? ` · ${slot.room}` : ''}</Text>
-                <Text style={ui.muted}>{showtimeFormat.format(new Date(slot.startTime))}</Text>
-                {isUuid(slot.id) && Date.parse(slot.startTime) > Date.now() && (
-                  <Button title="Chọn ghế" onPress={() => router.push({ pathname: '/booking/[id]', params: { id: slot.id } })} secondary />
-                )}
-              </View>
-            ))}
+            {!showtimes.loading && !showtimes.error && showtimes.data && <ShowtimeList slots={showtimes.data} />}
           </View>
           <View style={ui.stack}>
             <Text accessibilityRole="header" style={ui.heading}>Bình luận</Text>
@@ -74,6 +67,37 @@ function MovieDetail({ id }: { id: string }) {
         </>
       )}
     </Page>
+  )
+}
+
+function ShowtimeList({ slots }: { slots: MobileShowtime[] }) {
+  const [day, setDay] = useState(cinemaDate)
+  const days = [...new Set([...scheduleDays(), ...slots.map(slot => cinemaDate(new Date(slot.startTime)))])].sort()
+  const cinemas = new Map<string, MobileShowtime[]>()
+  for (const slot of slots) {
+    if (cinemaDate(new Date(slot.startTime)) !== day) continue
+    const list = cinemas.get(slot.cinema) ?? []
+    list.push(slot)
+    cinemas.set(slot.cinema, list)
+  }
+  if (!slots.length) return <Feedback message="Chưa có suất chiếu." />
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {days.map(date => <Button key={date} title={scheduleLabel(date)} selected={date === day} onPress={() => setDay(date)} />)}
+      </ScrollView>
+      {!cinemas.size && <Feedback message="Chưa có suất chiếu cho ngày này." />}
+      {[...cinemas].map(([cinema, list]) => (
+        <View key={cinema} style={ui.panel}>
+          <Text style={ui.label}>{cinema}</Text>
+          <View style={ui.row}>
+            {list.map(slot => <Button key={slot.id} title={`${cinemaTime(slot.startTime)}${slot.synthetic ? ' · Demo' : ''}\n${vnd.format(slot.priceStandard)}${slot.room ? '\n' + slot.room : ''}`}
+              disabled={Date.parse(slot.startTime) <= Date.now()} secondary
+              onPress={() => router.push({ pathname: '/booking/[id]', params: { id: slot.id } })} />)}
+          </View>
+        </View>
+      ))}
+    </>
   )
 }
 

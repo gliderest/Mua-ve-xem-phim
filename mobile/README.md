@@ -44,9 +44,9 @@ Trên điện thoại, mở hai danh mục phim, thử tìm kiếm và lọc, m�
 
 ## Demo đặt vé
 
-Tạo một suất chiếu tương lai trong trang quản trị Web. Trên Mobile, mở phim → chọn suất đã lưu → đăng nhập nếu cần → chọn ghế → xác nhận đặt vé. Nhấn **Xác nhận thanh toán demo** để mở vé điện tử. Mục **Tài khoản → Vé của tôi** cho phép mở lại đơn đang giữ ghế hoặc vé đã thanh toán.
+Trên Mobile, mở phim → chọn ngày và rạp → chọn suất chiếu đã lưu hoặc Demo → đăng nhập nếu cần → chọn ghế → xác nhận đặt vé. Nhấn **Xác nhận thanh toán demo** để mở vé điện tử. Mục **Tài khoản → Vé của tôi** cho phép mở lại đơn đang giữ ghế hoặc vé đã thanh toán.
 
-Luồng này dùng chung các API ghế, booking và `mock-pay` với Web. Suất tự sinh không xuất hiện trên Mobile. Dùng tài khoản và dữ liệu thử cho demo, không chuyển tiền thật. Backend hiện ghi booking, ghế và payment qua các thao tác riêng nên cần giao dịch và ràng buộc ghế trước khi dùng cho đặt vé thật.
+Luồng này dùng chung các API ghế, booking và `mock-pay` với Web. Suất Demo được Backend chuyển thành suất chiếu đã lưu khi mở màn hình chọn ghế, giống Web. Suất đã bắt đầu không thể đặt trên Mobile. Dùng tài khoản và dữ liệu thử cho demo, không chuyển tiền thật. Backend hiện ghi booking, ghế và payment qua các thao tác riêng nên cần giao dịch và ràng buộc ghế trước khi dùng cho đặt vé thật.
 
 Khi demo với backend thật, dùng bản backend cùng phiên bản để app phân biệt lỗi dịch vụ với phiên hết hạn. Phiên hết hạn yêu cầu đăng nhập lại. Nếu đăng ký cần xác nhận email, mở liên kết trong email trước khi đăng nhập.
 
